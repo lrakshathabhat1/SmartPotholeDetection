@@ -1,7 +1,6 @@
 
 /* =========================================
    1. DEMO FALLBACK DATA
-   Used only when Flask backend is unavailable.
 ========================================= */
 
 const demoReports = [
@@ -76,6 +75,10 @@ let dashboardReports = [];
 let dashboardSummary = null;
 let dashboardSeverity = null;
 
+let dashboardClusters = [];
+let dashboardNoiseReports = [];
+let clusterParameters = {};
+
 let usingDemoFallback = false;
 
 let map;
@@ -87,7 +90,7 @@ let eventChartInstance = null;
 
 
 /* =========================================
-   3. API HELPERS
+   3. API HELPER
 ========================================= */
 
 async function fetchAPI(endpoint) {
@@ -96,14 +99,14 @@ async function fetchAPI(endpoint) {
 
     if (!response.ok) {
         throw new Error(
-            `API request failed: ${response.status} ${response.statusText}`
+            `API request failed: ${response.status}`
         );
     }
 
     const result = await response.json();
 
     if (result.success === false) {
-        throw new Error(result.message || "API returned an error.");
+        throw new Error(result.message || "API error");
     }
 
     return result;
@@ -111,7 +114,7 @@ async function fetchAPI(endpoint) {
 
 
 /* =========================================
-   4. CONVERT BACKEND REPORTS
+   4. NORMALIZE REPORT DATA
 ========================================= */
 
 function normalizeReport(report) {
@@ -174,7 +177,7 @@ function normalizeReport(report) {
 
 
 /* =========================================
-   5. LOAD BACKEND DATA
+   5. LOAD DASHBOARD DATA
 ========================================= */
 
 async function loadDashboardData() {
@@ -184,52 +187,70 @@ async function loadDashboardData() {
         const [
             reportsResult,
             summaryResult,
-            severityResult
+            severityResult,
+            clustersResult
         ] = await Promise.all([
 
             fetchAPI("/api/reports"),
-
             fetchAPI("/api/analytics/summary"),
-
-            fetchAPI("/api/analytics/severity")
+            fetchAPI("/api/analytics/severity"),
+            fetchAPI("/api/clusters")
 
         ]);
 
         if (!Array.isArray(reportsResult.data)) {
-            throw new Error("Invalid reports response from backend.");
+            throw new Error("Invalid reports response.");
         }
 
-        dashboardReports = reportsResult.data.map(normalizeReport);
+        dashboardReports =
+            reportsResult.data.map(normalizeReport);
 
         dashboardSummary = summaryResult.data;
 
         dashboardSeverity = severityResult.data;
 
+        dashboardClusters =
+            clustersResult.data.clusters || [];
+
+        dashboardNoiseReports =
+            clustersResult.data.noise_reports || [];
+
+        clusterParameters =
+            clustersResult.data.parameters || {};
+
         usingDemoFallback = false;
 
-        console.log("RoadWatch connected to Flask backend.");
+        console.log("Backend connected successfully.");
 
-        console.log("Reports loaded:", dashboardReports.length);
+        console.log("Reports:", dashboardReports.length);
+
+        console.log("DBSCAN clusters:", dashboardClusters);
 
     } catch (error) {
 
-        console.error("Could not load backend data:", error);
+        console.error("Dashboard loading error:", error);
 
-        console.warn(
-            "Displaying the five simulated demo reports as fallback data."
-        );
+        console.warn("Using demo fallback data.");
 
-        dashboardReports = demoReports.map(report => ({ ...report }));
+        dashboardReports =
+            demoReports.map(report => ({ ...report }));
 
         usingDemoFallback = true;
 
-        dashboardSummary = calculateSummaryFromReports(dashboardReports);
+        dashboardSummary =
+            calculateSummaryFromReports(dashboardReports);
 
         dashboardSeverity = {
             total_reports: dashboardReports.length,
             severity_distribution:
                 calculateSeverityCounts(dashboardReports)
         };
+
+        dashboardClusters = [];
+
+        dashboardNoiseReports = [];
+
+        clusterParameters = {};
     }
 
     updateStatistics();
@@ -237,6 +258,8 @@ async function loadDashboardData() {
     displayReports();
 
     renderMapMarkers();
+
+    renderClusters();
 
     createCharts();
 }
@@ -328,8 +351,8 @@ function updateStatistics() {
     document.getElementById("highSeverity").textContent =
         severityCounts.high ?? 0;
 
-    // DBSCAN integration will provide the actual cluster count.
-    document.getElementById("totalClusters").textContent = "—";
+    document.getElementById("totalClusters").textContent =
+        usingDemoFallback ? "—" : dashboardClusters.length;
 }
 
 
@@ -339,7 +362,8 @@ function updateStatistics() {
 
 function displayReports() {
 
-    const tableBody = document.getElementById("reportsTableBody");
+    const tableBody =
+        document.getElementById("reportsTableBody");
 
     if (!tableBody) return;
 
@@ -351,7 +375,7 @@ function displayReports() {
 
         const cell = document.createElement("td");
 
-        cell.colSpan = 6;
+        cell.colSpan = 7;
 
         cell.textContent = "No reports available.";
 
@@ -368,13 +392,25 @@ function displayReports() {
 
         const row = document.createElement("tr");
 
-        const severityClass = report.severity.toLowerCase();
+        const severityClass =
+            String(report.severity || "unassigned").toLowerCase();
+
+        const hasPdi =
+            report.pdi !== null &&
+            report.pdi !== undefined &&
+            report.pdi !== "" &&
+            Number.isFinite(Number(report.pdi));
+
+        const pdiValue = hasPdi
+            ? Number(report.pdi).toFixed(2)
+            : "—";
 
         const values = [
             `#${report.id}`,
             report.event,
             report.location,
-            report.severity,
+            pdiValue,
+            report.severity || "Unassigned",
             report.source,
             report.status
         ];
@@ -383,11 +419,20 @@ function displayReports() {
 
             const cell = document.createElement("td");
 
-            if (index === 3 && report.severity !== "Unassigned") {
+            if (index === 3 && hasPdi) {
+
+                cell.textContent = value;
+                cell.style.fontWeight = "600";
+
+            } else if (
+                index === 4 &&
+                report.severity !== "Unassigned"
+            ) {
 
                 const badge = document.createElement("span");
 
-                badge.className = `severity-badge ${severityClass}`;
+                badge.className =
+                    `severity-badge ${severityClass}`;
 
                 badge.textContent = value;
 
@@ -405,9 +450,152 @@ function displayReports() {
     });
 }
 
+/* =========================================
+   9. DBSCAN CLUSTER DISPLAY
+========================================= */
+
+function renderClusters() {
+
+    const container =
+        document.getElementById("clusterContent");
+
+    if (!container) return;
+
+    container.innerHTML = "";
+
+    if (usingDemoFallback) {
+
+        container.textContent =
+            "Cluster information is unavailable while using demo fallback data.";
+
+        return;
+    }
+
+    if (dashboardClusters.length === 0) {
+
+        container.textContent =
+            "No pothole clusters detected yet.";
+
+        return;
+    }
+
+    const heading = document.createElement("div");
+
+    heading.className = "cluster-summary";
+
+    heading.innerHTML = `
+        <h3>DBSCAN Analysis Results</h3>
+        <p>
+            ${dashboardClusters.length} cluster(s) detected from
+            ${dashboardReports.length} reports.
+        </p>
+        <p>
+            Distance threshold:
+            ${Number(clusterParameters.distance_threshold_meters || 0)}
+            metres
+        </p>
+        <p>
+            Minimum reports per cluster:
+            ${Number(clusterParameters.minimum_reports || 0)}
+        </p>
+    `;
+
+    container.appendChild(heading);
+
+    dashboardClusters.forEach(cluster => {
+
+        const card = document.createElement("div");
+
+        card.className = "cluster-card";
+
+        const reportIds =
+            Array.isArray(cluster.report_ids)
+                ? cluster.report_ids
+                : [];
+
+        const reportCount =
+            Number(cluster.report_count || reportIds.length);
+
+        const reportList = reportIds.length
+            ? reportIds.map(id => `#${id}`).join(", ")
+            : "No report IDs available";
+
+        card.innerHTML = `
+            <div class="cluster-card-header">
+                <h3>Cluster #${escapeHTML(cluster.cluster_id)}</h3>
+                <span class="cluster-count">
+                    ${reportCount} reports
+                </span>
+            </div>
+
+            <div class="cluster-details">
+
+                <p>
+                    <strong>Centre latitude:</strong>
+                    ${escapeHTML(cluster.center_latitude)}
+                </p>
+
+                <p>
+                    <strong>Centre longitude:</strong>
+                    ${escapeHTML(cluster.center_longitude)}
+                </p>
+
+                <p>
+                    <strong>Grouped reports:</strong>
+                    ${escapeHTML(reportList)}
+                </p>
+
+            </div>
+        `;
+
+        container.appendChild(card);
+    });
+
+    // Display reports that DBSCAN could not assign to a cluster.
+    const noiseSection = document.createElement("div");
+
+    noiseSection.className = "noise-section";
+
+    const noiseHeading = document.createElement("h3");
+
+    noiseHeading.textContent =
+        `Unclustered Reports (Noise): ${dashboardNoiseReports.length}`;
+
+    noiseSection.appendChild(noiseHeading);
+
+    if (dashboardNoiseReports.length === 0) {
+
+        const message = document.createElement("p");
+
+        message.textContent =
+            "No noise reports. All eligible reports belong to a cluster.";
+
+        noiseSection.appendChild(message);
+
+    } else {
+
+        const list = document.createElement("ul");
+
+        dashboardNoiseReports.forEach(report => {
+
+            const item = document.createElement("li");
+
+            item.textContent =
+                `Report #${report.report_id} — ` +
+                `${report.latitude}, ${report.longitude}`;
+
+            list.appendChild(item);
+        });
+
+        noiseSection.appendChild(list);
+    }
+
+    container.appendChild(noiseSection);
+}
+
 
 /* =========================================
-   9. MAP INITIALIZATION
+   10. MAP INITIALIZATION
 ========================================= */
 
 const streetLayer = L.tileLayer(
@@ -449,7 +637,7 @@ function initializeMap() {
 
 
 /* =========================================
-   10. HTML ESCAPING
+   11. HTML ESCAPING
 ========================================= */
 
 function escapeHTML(value) {
@@ -470,14 +658,13 @@ function escapeHTML(value) {
 
 
 /* =========================================
-   11. GROUPED MAP MARKERS
+   12. GROUPED MAP MARKERS
 ========================================= */
 
 function renderMapMarkers() {
 
     if (!map) return;
 
-    // Remove previously displayed markers.
     reportMarkers.forEach(marker => map.removeLayer(marker));
 
     reportMarkers = [];
@@ -489,7 +676,6 @@ function renderMapMarkers() {
         Unassigned: "#7A8580"
     };
 
-    // Group reports with identical GPS coordinates.
     const groupedReports = new Map();
 
     dashboardReports.forEach(report => {
@@ -505,15 +691,12 @@ function renderMapMarkers() {
             `${report.lat.toFixed(6)},${report.lng.toFixed(6)}`;
 
         if (!groupedReports.has(key)) {
-
             groupedReports.set(key, []);
-
         }
 
         groupedReports.get(key).push(report);
     });
 
-    // Create one marker for each unique location.
     groupedReports.forEach(reports => {
 
         const firstReport = reports[0];
@@ -558,7 +741,6 @@ function renderMapMarkers() {
             }
         );
 
-        // Show all reports when the marker is clicked.
         const popupContent = `
             <div style="min-width: 190px;">
 
@@ -617,7 +799,6 @@ function renderMapMarkers() {
         reportMarkers.push(marker);
     });
 
-    // Fit map around all unique report locations.
     if (reportMarkers.length > 0) {
 
         const bounds =
@@ -635,7 +816,7 @@ function renderMapMarkers() {
 
 
 /* =========================================
-   12. STREET / SATELLITE SWITCHING
+   13. STREET / SATELLITE SWITCHING
 ========================================= */
 
 function setupMapLayerSelector() {
@@ -661,9 +842,8 @@ function setupMapLayerSelector() {
     });
 }
 
-
 /* =========================================
-   13. ANALYTICS CHARTS
+   14. ANALYTICS CHARTS
 ========================================= */
 
 function createCharts() {
@@ -742,7 +922,6 @@ function createCharts() {
         });
     }
 
-
     if (eventCanvas) {
 
         if (eventChartInstance) {
@@ -808,7 +987,7 @@ function createCharts() {
 
 
 /* =========================================
-   14. CSV EXPORT
+   15. CSV EXPORT
 ========================================= */
 
 function exportReports() {
@@ -818,7 +997,7 @@ function exportReports() {
 
 
 /* =========================================
-   15. BUTTON EVENTS
+   16. BUTTON EVENTS
 ========================================= */
 
 function setupButtons() {
@@ -853,7 +1032,7 @@ function setupButtons() {
 
 
 /* =========================================
-   16. START DASHBOARD
+   17. START DASHBOARD
 ========================================= */
 
 document.addEventListener("DOMContentLoaded", async function () {
@@ -869,6 +1048,6 @@ document.addEventListener("DOMContentLoaded", async function () {
     console.log(
         usingDemoFallback
             ? "RoadWatch is displaying fallback demo data."
-            : "RoadWatch dashboard initialized with live backend data."
+            : "RoadWatch dashboard initialized with backend and DBSCAN data."
     );
 });

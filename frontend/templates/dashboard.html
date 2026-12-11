@@ -38,7 +38,7 @@
         <div class="nav-section">
             <p class="nav-heading">MAIN MENU</p>
 
-            <a href="#" class="nav-link active">
+            <a href="#overview" class="nav-link active">
                 <i data-lucide="layout-dashboard"></i>
                 <span>Overview</span>
             </a>
@@ -196,7 +196,7 @@
             <div class="section-heading">
                 <div>
                     <h2>Recent Reports</h2>
-                    <p>Latest detected road events</p>
+                    <p>Latest detected road events and their damage scores.</p>
                 </div>
 
                 <button class="secondary-button" id="viewAllReports">
@@ -211,6 +211,7 @@
                             <th>Report ID</th>
                             <th>Event Type</th>
                             <th>Location</th>
+                            <th>PDI Score</th>
                             <th>Severity</th>
                             <th>Source</th>
                             <th>Status</th>
@@ -219,16 +220,22 @@
 
                     <tbody id="reportsTableBody">
                         <tr>
-                            <td colspan="6">Loading reports...</td>
+                            <td colspan="7">Loading reports...</td>
                         </tr>
                     </tbody>
                 </table>
             </div>
 
+            <p class="table-note">
+                PDI (Pothole Damage Index) is a prototype score from 0 to 100.
+                Older reports without sensor measurements may not have a score.
+            </p>
+
         </section>
 
         <!-- Analytics -->
         <section class="dashboard-section" id="analytics">
+
             <div class="section-heading">
                 <div>
                     <h2>Analytics</h2>
@@ -237,6 +244,7 @@
             </div>
 
             <div class="analytics-grid">
+
                 <div class="content-card">
                     <h3>Severity Distribution</h3>
                     <canvas id="severityChart"></canvas>
@@ -246,59 +254,75 @@
                     <h3>Road Event Distribution</h3>
                     <canvas id="eventChart"></canvas>
                 </div>
+
             </div>
         </section>
 
-        <!-- Other feature sections -->
+        <!-- Pothole Clusters -->
         <section class="dashboard-section" id="clusters">
+
             <div class="section-heading">
                 <div>
                     <h2>Pothole Clusters</h2>
                     <p>Geographically grouped road reports.</p>
                 </div>
             </div>
+
             <div class="content-card" id="clusterContent">
                 Cluster information will appear here.
             </div>
+
         </section>
 
+        <!-- Data Integrity -->
         <section class="dashboard-section" id="integrity">
+
             <div class="section-heading">
                 <div>
                     <h2>Data Integrity</h2>
                     <p>Report verification and security status.</p>
                 </div>
             </div>
+
             <div class="content-card" id="integrityContent">
                 Verification information will appear here.
             </div>
+
         </section>
 
+        <!-- Export Reports -->
         <section class="dashboard-section" id="export">
+
             <div class="section-heading">
                 <div>
                     <h2>Export Reports</h2>
                     <p>Download road monitoring data.</p>
                 </div>
             </div>
+
             <div class="content-card">
                 <button class="primary-button" id="exportCsv">
                     <i data-lucide="download"></i>
                     Export CSV
                 </button>
             </div>
+
         </section>
 
+        <!-- Settings -->
         <section class="dashboard-section" id="settings">
+
             <div class="section-heading">
                 <div>
                     <h2>Settings</h2>
                     <p>Application preferences and operating mode.</p>
                 </div>
             </div>
+
             <div class="content-card">
                 Current mode: Demo
             </div>
+
         </section>
 
         <footer class="footer">

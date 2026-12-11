@@ -1,5 +1,5 @@
-
 Flask
 Flask-Cors
 python-dotenv
 cryptography
+scikit-learn

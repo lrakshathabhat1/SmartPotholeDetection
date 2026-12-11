@@ -10,6 +10,8 @@ import io
 
 from backend.database import get_db_connection
 from backend.security import sign_data, verify_signature
+from backend.clustering import cluster_pothole_reports
+from backend.pdi import calculate_pdi
 
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -97,7 +99,7 @@ def csv_safe_text(value):
 
 
 # --------------------------------------------------
-# 2. SUBMIT A NEW ROAD REPORT
+# 2. SUBMIT A NEW ROAD REPORT WITH PDI
 # --------------------------------------------------
 
 @api.route("/reports", methods=["POST"])
@@ -190,6 +192,9 @@ def create_report():
                 if not math.isfinite(value):
                     raise ValueError(f"{field} must be finite")
 
+                if value < 0:
+                    raise ValueError(f"{field} cannot be negative")
+
             sensor_values[field] = value
 
         report_data = {
@@ -202,6 +207,30 @@ def create_report():
             "source": source,
             **sensor_values
         }
+
+        # Calculate PDI only for pothole reports
+        # when all three sensor measurements are available.
+        pdi_result = None
+
+        if event_type == "pothole":
+            required_sensor_values = [
+                sensor_values["acceleration_magnitude"],
+                sensor_values["peak_acceleration"],
+                sensor_values["gyroscope_magnitude"]
+            ]
+
+            if all(value is not None for value in required_sensor_values):
+                pdi_result = calculate_pdi(
+                    acceleration_magnitude=sensor_values[
+                        "acceleration_magnitude"
+                    ],
+                    peak_acceleration=sensor_values[
+                        "peak_acceleration"
+                    ],
+                    gyroscope_magnitude=sensor_values[
+                        "gyroscope_magnitude"
+                    ]
+                )
 
         canonical_data = serialize_report_data(report_data)
 
@@ -247,10 +276,12 @@ def create_report():
                 event_type,
                 confidence,
                 source,
+                severity_score,
+                severity_level,
                 integrity_hash,
                 digital_signature
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             device_id.strip(),
             timestamp,
@@ -262,6 +293,8 @@ def create_report():
             event_type,
             confidence,
             source,
+            pdi_result["pdi"] if pdi_result else None,
+            pdi_result["severity"] if pdi_result else None,
             integrity_hash,
             digital_signature
         ))
@@ -279,7 +312,9 @@ def create_report():
             "report_id": report_id,
             "verification_status": "pending",
             "integrity_hash": integrity_hash,
-            "digital_signature_generated": True
+            "digital_signature_generated": True,
+            "pdi": pdi_result["pdi"] if pdi_result else None,
+            "severity": pdi_result["severity"] if pdi_result else None
         }
     }), 201
 
@@ -618,7 +653,6 @@ def export_reports():
         for row in rows:
             report = dict(row)
 
-            # Protect text fields in spreadsheet applications.
             for field in [
                 "device_id",
                 "timestamp",
@@ -642,6 +676,46 @@ def export_reports():
                     "attachment; filename=roadwatch_reports.csv"
             }
         )
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 9. DBSCAN CLUSTERING
+# --------------------------------------------------
+
+@api.route("/clusters", methods=["GET"])
+def get_clusters():
+
+    connection = get_db_connection()
+
+    try:
+        reports = connection.execute("""
+            SELECT
+                report_id,
+                device_id,
+                timestamp,
+                latitude,
+                longitude,
+                event_type,
+                confidence,
+                source
+            FROM road_reports
+            WHERE event_type = 'pothole'
+            ORDER BY report_id ASC
+        """).fetchall()
+
+        result = cluster_pothole_reports(
+            reports,
+            eps_meters=50,
+            min_samples=2
+        )
+
+        return jsonify({
+            "success": True,
+            "data": result
+        }), 200
 
     finally:
         connection.close()
