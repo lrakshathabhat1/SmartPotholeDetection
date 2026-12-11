@@ -1,0 +1,541 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartPotholeDetection - Sensor Test</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            background: #f2f5f3;
+            color: #1b2b22;
+        }
+
+        .container {
+            max-width: 650px;
+            margin: auto;
+        }
+
+        h1 {
+            color: #174d35;
+            text-align: center;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #64746a;
+        }
+
+        .card {
+            background: white;
+            padding: 18px;
+            margin: 15px 0;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px #00000012;
+        }
+
+        .value {
+            font-size: 18px;
+            font-weight: bold;
+            color: #26734d;
+            overflow-wrap: anywhere;
+        }
+
+        .buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        button {
+            flex: 1;
+            min-width: 130px;
+            padding: 14px;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            background: #26734d;
+            font-size: 15px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #9aa79f;
+            cursor: not-allowed;
+        }
+
+        #stopButton {
+            background: #b33a3a;
+        }
+
+        #downloadButton {
+            background: #315b87;
+        }
+
+        #status {
+            font-weight: bold;
+            color: #b07818;
+        }
+
+        .small {
+            font-size: 13px;
+            color: #64746a;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>SmartPotholeDetection</h1>
+    <p class="subtitle">Mobile GPS and Motion Sensor Testing</p>
+
+    <div class="card">
+        <h3>Monitoring Status</h3>
+        <p id="status">Not started</p>
+
+        <div class="buttons">
+            <button id="startButton" onclick="startMonitoring()">
+                Start Monitoring
+            </button>
+
+            <button id="stopButton" onclick="stopMonitoring()" disabled>
+                Stop Monitoring
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>GPS Location</h3>
+        <p>Latitude: <span class="value" id="latitude">Waiting...</span></p>
+        <p>Longitude: <span class="value" id="longitude">Waiting...</span></p>
+        <p>GPS Accuracy: <span class="value" id="accuracy">Waiting...</span></p>
+    </div>
+
+    <div class="card">
+        <h3>Accelerometer</h3>
+        <p>X: <span class="value" id="accX">Waiting...</span></p>
+        <p>Y: <span class="value" id="accY">Waiting...</span></p>
+        <p>Z: <span class="value" id="accZ">Waiting...</span></p>
+        <p>Acceleration Magnitude: <span class="value" id="accMagnitude">Waiting...</span></p>
+        <p>Peak Acceleration: <span class="value" id="peakAcceleration">Waiting...</span></p>
+    </div>
+
+    <div class="card">
+        <h3>Gyroscope</h3>
+        <p>Alpha: <span class="value" id="gyroX">Waiting...</span></p>
+        <p>Beta: <span class="value" id="gyroY">Waiting...</span></p>
+        <p>Gamma: <span class="value" id="gyroZ">Waiting...</span></p>
+        <p>Rotation Magnitude: <span class="value" id="gyroMagnitude">Waiting...</span></p>
+    </div>
+
+    <div class="card">
+        <h3>Collected Data</h3>
+        <p>Number of readings: <span class="value" id="count">0</span></p>
+
+        <div class="buttons">
+            <button id="downloadButton" onclick="downloadCSV()" disabled>
+                Download Sensor Data
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Important</h3>
+        <p class="small">
+            Allow location and motion permissions when requested.
+            Keep your phone safely secured while testing.
+            Do not operate the phone while driving.
+        </p>
+        <p class="small">
+            This is a sensor-testing page. It does not yet detect potholes
+            or send reports to the project backend.
+        </p>
+    </div>
+
+</div>
+
+<script>
+    let monitoring = false;
+    let gpsWatchId = null;
+    let samplingTimer = null;
+
+    let latestGPS = {
+        latitude: "",
+        longitude: "",
+        accuracy: ""
+    };
+
+    let latestMotion = {
+        accX: "",
+        accY: "",
+        accZ: "",
+        accMagnitude: "",
+        gyroX: "",
+        gyroY: "",
+        gyroZ: "",
+        gyroMagnitude: ""
+    };
+
+    let sensorData = [];
+
+    // Stores the maximum valid acceleration in each sampling window
+    let peakAcceleration = "";
+
+    function showStatus(message) {
+        document.getElementById("status").textContent = message;
+    }
+
+    function display(id, value) {
+        document.getElementById(id).textContent = value;
+    }
+
+    function calculateMagnitude(x, y, z) {
+        if (
+            x === null || y === null || z === null ||
+            x === undefined || y === undefined || z === undefined ||
+            !Number.isFinite(x) ||
+            !Number.isFinite(y) ||
+            !Number.isFinite(z)
+        ) {
+            return "";
+        }
+
+        return Math.sqrt(x * x + y * y + z * z);
+    }
+
+    async function requestMotionPermission() {
+        if (
+            typeof DeviceMotionEvent !== "undefined" &&
+            typeof DeviceMotionEvent.requestPermission === "function"
+        ) {
+            const permission =
+                await DeviceMotionEvent.requestPermission();
+
+            if (permission !== "granted") {
+                throw new Error(
+                    "Motion sensor permission was not granted."
+                );
+            }
+        }
+    }
+
+    async function startMonitoring() {
+        if (monitoring) return;
+
+        if (!window.isSecureContext) {
+            showStatus(
+                "Secure connection required. Open this page using HTTPS."
+            );
+            return;
+        }
+
+        if (!("geolocation" in navigator)) {
+            showStatus(
+                "GPS location is not supported by this browser."
+            );
+            return;
+        }
+
+        if (!("DeviceMotionEvent" in window)) {
+            showStatus(
+                "Motion sensors are not supported by this browser."
+            );
+            return;
+        }
+
+        try {
+            await requestMotionPermission();
+
+            monitoring = true;
+            sensorData = [];
+            peakAcceleration = "";
+
+            latestGPS = {
+                latitude: "",
+                longitude: "",
+                accuracy: ""
+            };
+
+            latestMotion = {
+                accX: "",
+                accY: "",
+                accZ: "",
+                accMagnitude: "",
+                gyroX: "",
+                gyroY: "",
+                gyroZ: "",
+                gyroMagnitude: ""
+            };
+
+            document.getElementById("startButton").disabled = true;
+            document.getElementById("stopButton").disabled = false;
+            document.getElementById("downloadButton").disabled = true;
+
+            display("count", 0);
+            display("peakAcceleration", "Waiting...");
+
+            showStatus(
+                "Monitoring started. Waiting for GPS and sensor readings..."
+            );
+
+            window.addEventListener("devicemotion", handleMotion);
+
+            gpsWatchId = navigator.geolocation.watchPosition(
+                function(position) {
+                    latestGPS.latitude = position.coords.latitude;
+                    latestGPS.longitude = position.coords.longitude;
+                    latestGPS.accuracy = position.coords.accuracy;
+
+                    display(
+                        "latitude",
+                        latestGPS.latitude.toFixed(7)
+                    );
+
+                    display(
+                        "longitude",
+                        latestGPS.longitude.toFixed(7)
+                    );
+
+                    display(
+                        "accuracy",
+                        latestGPS.accuracy.toFixed(2) + " metres"
+                    );
+                },
+                function(error) {
+                    showStatus("GPS error: " + error.message);
+                },
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 1000,
+                    timeout: 15000
+                }
+            );
+
+            samplingTimer = setInterval(collectReading, 500);
+
+        } catch (error) {
+            monitoring = false;
+
+            document.getElementById("startButton").disabled = false;
+            document.getElementById("stopButton").disabled = true;
+
+            showStatus("Permission error: " + error.message);
+        }
+    }
+
+    function handleMotion(event) {
+
+        // Prefer linear acceleration when available.
+        // The fallback includes gravity and is marked separately.
+        const usingLinearAcceleration =
+            event.acceleration !== null &&
+            event.acceleration !== undefined;
+
+        const acceleration = usingLinearAcceleration
+            ? event.acceleration
+            : event.accelerationIncludingGravity;
+
+        const rotation = event.rotationRate;
+
+        if (acceleration) {
+
+            latestMotion.accX = acceleration.x ?? "";
+            latestMotion.accY = acceleration.y ?? "";
+            latestMotion.accZ = acceleration.z ?? "";
+
+            latestMotion.accMagnitude = calculateMagnitude(
+                acceleration.x,
+                acceleration.y,
+                acceleration.z
+            );
+
+            // Calculate peak acceleration from valid sensor samples.
+            if (latestMotion.accMagnitude !== "") {
+
+                if (
+                    peakAcceleration === "" ||
+                    latestMotion.accMagnitude > peakAcceleration
+                ) {
+                    peakAcceleration = latestMotion.accMagnitude;
+                }
+
+                display(
+                    "peakAcceleration",
+                    peakAcceleration.toFixed(3)
+                );
+            }
+
+            display("accX", formatValue(latestMotion.accX));
+            display("accY", formatValue(latestMotion.accY));
+            display("accZ", formatValue(latestMotion.accZ));
+
+            display(
+                "accMagnitude",
+                formatValue(latestMotion.accMagnitude)
+            );
+        }
+
+        if (rotation) {
+
+            latestMotion.gyroX = rotation.alpha ?? "";
+            latestMotion.gyroY = rotation.beta ?? "";
+            latestMotion.gyroZ = rotation.gamma ?? "";
+
+            latestMotion.gyroMagnitude = calculateMagnitude(
+                rotation.alpha,
+                rotation.beta,
+                rotation.gamma
+            );
+
+            display("gyroX", formatValue(latestMotion.gyroX));
+            display("gyroY", formatValue(latestMotion.gyroY));
+            display("gyroZ", formatValue(latestMotion.gyroZ));
+
+            display(
+                "gyroMagnitude",
+                formatValue(latestMotion.gyroMagnitude)
+            );
+        }
+    }
+
+    function formatValue(value) {
+        if (
+            value === "" ||
+            value === null ||
+            value === undefined
+        ) {
+            return "Not available";
+        }
+
+        return Number(value).toFixed(3);
+    }
+
+    function collectReading() {
+        if (!monitoring) return;
+
+        const reading = {
+            timestamp: new Date().toISOString(),
+
+            latitude: latestGPS.latitude,
+            longitude: latestGPS.longitude,
+            gps_accuracy: latestGPS.accuracy,
+
+            acceleration_x: latestMotion.accX,
+            acceleration_y: latestMotion.accY,
+            acceleration_z: latestMotion.accZ,
+            acceleration_magnitude: latestMotion.accMagnitude,
+
+            // This is the maximum magnitude in this 500 ms window.
+            peak_acceleration: peakAcceleration,
+
+            gyroscope_alpha: latestMotion.gyroX,
+            gyroscope_beta: latestMotion.gyroY,
+            gyroscope_gamma: latestMotion.gyroZ,
+            gyroscope_magnitude: latestMotion.gyroMagnitude,
+
+            // Identifies the acceleration source used by the browser.
+            acceleration_source:
+                "browser_device_motion"
+        };
+
+        sensorData.push(reading);
+
+        // Reset the peak for the next sampling window.
+        peakAcceleration = "";
+
+        display("count", sensorData.length);
+    }
+
+    function stopMonitoring() {
+        if (!monitoring) return;
+
+        // Save the last partial sampling window before stopping.
+        collectReading();
+
+        monitoring = false;
+
+        window.removeEventListener("devicemotion", handleMotion);
+
+        if (gpsWatchId !== null) {
+            navigator.geolocation.clearWatch(gpsWatchId);
+            gpsWatchId = null;
+        }
+
+        if (samplingTimer !== null) {
+            clearInterval(samplingTimer);
+            samplingTimer = null;
+        }
+
+        document.getElementById("startButton").disabled = false;
+        document.getElementById("stopButton").disabled = true;
+
+        document.getElementById("downloadButton").disabled =
+            sensorData.length === 0;
+
+        showStatus(
+            "Monitoring stopped. " +
+            sensorData.length +
+            " readings collected."
+        );
+    }
+
+    function downloadCSV() {
+        if (sensorData.length === 0) {
+            showStatus(
+                "No sensor readings available to download."
+            );
+            return;
+        }
+
+        const headers = Object.keys(sensorData[0]);
+
+        const rows = sensorData.map(function(reading) {
+            return headers.map(function(header) {
+                const value = reading[header] ?? "";
+
+                return '"' +
+                    String(value).replace(/"/g, '""') +
+                    '"';
+            }).join(",");
+        });
+
+        const csv = [
+            headers.join(","),
+            ...rows
+        ].join("\n");
+
+        const blob = new Blob([csv], {
+            type: "text/csv;charset=utf-8;"
+        });
+
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+
+        link.href = url;
+        link.download = "smart_pothole_sensor_data.csv";
+
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        setTimeout(function() {
+            URL.revokeObjectURL(url);
+        }, 1000);
+
+        showStatus("Sensor CSV downloaded successfully.");
+    }
+</script>
+
+</body>
+</html>
