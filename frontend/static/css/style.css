@@ -1,0 +1,590 @@
+
+/* =========================================
+   1. GLOBAL STYLES
+========================================= */
+
+:root {
+    --green-dark: #174D35;
+    --green: #26734D;
+    --green-light: #EAF4E9;
+    --background: #F5F7F2;
+    --white: #FFFFFF;
+    --text: #26352D;
+    --text-muted: #78847C;
+    --border: #E5EAE4;
+    --orange: #E9A23B;
+    --red: #D9534F;
+    --shadow: 0 2px 10px rgba(25, 55, 35, 0.04);
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: var(--background);
+    color: var(--text);
+    font-size: 14px;
+}
+
+button,
+select {
+    font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+/* =========================================
+   2. MAIN LAYOUT
+========================================= */
+
+.app-container {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* =========================================
+   3. SIDEBAR
+========================================= */
+
+.sidebar {
+    width: 250px;
+    min-height: 100vh;
+    background: var(--white);
+    border-right: 1px solid var(--border);
+    padding: 26px 16px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 8px;
+    margin-bottom: 42px;
+}
+
+.brand-icon {
+    width: 42px;
+    height: 42px;
+    background: var(--green-dark);
+    color: white;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.brand h2 {
+    font-size: 19px;
+    color: var(--green-dark);
+    font-weight: 700;
+}
+
+.brand span {
+    font-size: 10px;
+    color: var(--text-muted);
+}
+
+.nav-section {
+    margin-bottom: 30px;
+}
+
+.nav-heading {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #9AA49C;
+    padding: 0 12px;
+    margin-bottom: 12px;
+}
+
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 12px;
+    margin-bottom: 5px;
+    text-decoration: none;
+    color: #69766D;
+    border-radius: 7px;
+    font-size: 13px;
+    transition: 0.2s;
+}
+
+.nav-link svg {
+    width: 18px;
+    height: 18px;
+}
+
+.nav-link:hover {
+    background: var(--green-light);
+    color: var(--green-dark);
+}
+
+.nav-link.active {
+    background: var(--green-light);
+    color: var(--green-dark);
+    font-weight: 600;
+}
+
+.sidebar-footer {
+    margin-top: auto;
+    padding: 15px 10px 0;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    background: #35A56B;
+    border-radius: 50%;
+    margin-right: 7px;
+}
+
+/* =========================================
+   4. MAIN CONTENT
+========================================= */
+
+.main-content {
+    flex: 1;
+    min-width: 0;
+    padding: 30px 34px;
+}
+
+.topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 35px;
+}
+
+.topbar h1 {
+    font-size: 24px;
+    font-weight: 650;
+    color: var(--green-dark);
+}
+
+.topbar p {
+    color: var(--text-muted);
+    margin-top: 7px;
+    font-size: 13px;
+}
+
+.topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.mode-label {
+    background: #FFF4DF;
+    color: #9B681D;
+    padding: 7px 12px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.icon-button {
+    width: 37px;
+    height: 37px;
+    border: 1px solid var(--border);
+    background: white;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+}
+
+/* =========================================
+   5. DASHBOARD SECTIONS
+========================================= */
+
+.dashboard-section {
+    margin-bottom: 35px;
+    scroll-margin-top: 25px;
+}
+
+.section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 17px;
+}
+
+.section-heading h2 {
+    font-size: 17px;
+    font-weight: 650;
+    color: var(--green-dark);
+}
+
+.section-heading p {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 5px;
+}
+
+.last-updated {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+/* =========================================
+   6. STATISTICS CARDS
+========================================= */
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.stat-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 19px;
+    box-shadow: var(--shadow);
+}
+
+.stat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.stat-top svg {
+    width: 19px;
+    height: 19px;
+    color: var(--green);
+}
+
+.stat-card h3 {
+    font-size: 29px;
+    color: var(--green-dark);
+    margin-top: 16px;
+    font-weight: 650;
+}
+
+.stat-card p {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-top: 7px;
+}
+
+/* =========================================
+   7. MAP
+========================================= */
+
+.map-card {
+    position: relative;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px;
+    box-shadow: var(--shadow);
+}
+
+#map {
+    width: 100%;
+    height: 440px;
+    border-radius: 6px;
+    z-index: 1;
+}
+
+.map-controls select {
+    background: white;
+    border: 1px solid var(--border);
+    padding: 9px 12px;
+    border-radius: 6px;
+    color: var(--text);
+    outline: none;
+}
+
+.map-legend {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 14px 5px 4px;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.map-legend span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.legend-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}
+
+.legend-dot.low {
+    background: #35A56B;
+}
+
+.legend-dot.medium {
+    background: var(--orange);
+}
+
+.legend-dot.high {
+    background: var(--red);
+}
+
+/* =========================================
+   8. TABLE
+========================================= */
+
+.table-container {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    overflow-x: auto;
+    box-shadow: var(--shadow);
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 650px;
+}
+
+thead {
+    background: #F8FAF7;
+}
+
+th {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    padding: 15px;
+    white-space: nowrap;
+}
+
+td {
+    padding: 15px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text);
+}
+
+tbody tr:hover {
+    background: #FAFCF9;
+}
+
+/* =========================================
+   9. ANALYTICS
+========================================= */
+
+.analytics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.content-card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 22px;
+    box-shadow: var(--shadow);
+}
+
+.content-card h3 {
+    font-size: 14px;
+    color: var(--green-dark);
+    margin-bottom: 20px;
+}
+
+.content-card canvas {
+    max-height: 260px;
+}
+
+/* =========================================
+   10. BUTTONS
+========================================= */
+
+.primary-button,
+.secondary-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 15px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.primary-button {
+    background: var(--green-dark);
+    color: white;
+    border: 1px solid var(--green-dark);
+}
+
+.primary-button:hover {
+    background: var(--green);
+}
+
+.primary-button svg {
+    width: 15px;
+    height: 15px;
+}
+
+.secondary-button {
+    background: white;
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.secondary-button:hover {
+    background: var(--green-light);
+    border-color: var(--green);
+}
+
+/* =========================================
+   11. FOOTER
+========================================= */
+
+.footer {
+    padding: 20px 0 5px;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11px;
+    text-align: center;
+}
+
+/* =========================================
+   12. RESPONSIVE DESIGN
+========================================= */
+
+@media (max-width: 1100px) {
+    .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .main-content {
+        padding: 25px;
+    }
+}
+
+@media (max-width: 750px) {
+    .app-container {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        width: 100%;
+        min-height: auto;
+        padding: 15px;
+    }
+
+    .brand {
+        margin-bottom: 20px;
+    }
+
+    .nav-section {
+        margin-bottom: 10px;
+    }
+
+    .nav-link {
+        display: inline-flex;
+        margin-right: 5px;
+        padding: 9px;
+    }
+
+    .nav-heading,
+    .sidebar-footer {
+        display: none;
+    }
+
+    .main-content {
+        padding: 20px 15px;
+    }
+
+    .topbar {
+        align-items: flex-start;
+        gap: 15px;
+    }
+
+    .topbar h1 {
+        font-size: 19px;
+    }
+
+    .analytics-grid {
+        grid-template-columns: 1fr;
+    }
+
+    #map {
+        height: 350px;
+    }
+}
+
+@media (max-width: 480px) {
+    .stats-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .topbar-right {
+        gap: 7px;
+    }
+
+    .mode-label {
+        font-size: 9px;
+        padding: 6px;
+    }
+
+    .section-heading {
+        align-items: flex-start;
+        gap: 10px;
+    }
+}
+
+
+/* Severity badges in reports table */
+
+.severity-badge {
+    display: inline-block;
+    padding: 5px 9px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.severity-badge.low {
+    color: #26734D;
+    background: #EAF4E9;
+}
+
+.severity-badge.medium {
+    color: #99651C;
+    background: #FFF3DC;
+}
+
+.severity-badge.high {
+    color: #B83E3A;
+    background: #FCEAE9;
+}
