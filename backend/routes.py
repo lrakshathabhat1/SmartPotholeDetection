@@ -1,0 +1,423 @@
+
+from flask import Blueprint, request, jsonify
+from datetime import datetime
+import json
+import hashlib
+import math
+import hmac
+
+from backend.database import get_db_connection
+from backend.security import sign_data, verify_signature
+
+
+api = Blueprint("api", __name__, url_prefix="/api")
+
+
+# --------------------------------------------------
+# 1. CREATE CANONICAL REPORT DATA
+# --------------------------------------------------
+
+def prepare_report_data(data):
+    return {
+        "device_id": data["device_id"].strip(),
+        "timestamp": data["timestamp"],
+        "latitude": float(data["latitude"]),
+        "longitude": float(data["longitude"]),
+        "event_type": data["event_type"],
+        "confidence": float(data["confidence"]),
+        "source": data["source"],
+        "acceleration_magnitude": data.get("acceleration_magnitude"),
+        "peak_acceleration": data.get("peak_acceleration"),
+        "gyroscope_magnitude": data.get("gyroscope_magnitude")
+    }
+
+
+def serialize_report_data(report_data):
+    return json.dumps(
+        report_data,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False
+    )
+
+
+def calculate_report_hash(report):
+    report_data = {
+        "device_id": report["device_id"],
+        "timestamp": report["timestamp"],
+        "latitude": report["latitude"],
+        "longitude": report["longitude"],
+        "event_type": report["event_type"],
+        "confidence": report["confidence"],
+        "source": report["source"],
+        "acceleration_magnitude": report["acceleration_magnitude"],
+        "peak_acceleration": report["peak_acceleration"],
+        "gyroscope_magnitude": report["gyroscope_magnitude"]
+    }
+
+    canonical_data = serialize_report_data(report_data)
+
+    return hashlib.sha256(
+        canonical_data.encode("utf-8")
+    ).hexdigest()
+
+
+# --------------------------------------------------
+# 2. SUBMIT A NEW ROAD REPORT
+# --------------------------------------------------
+
+@api.route("/reports", methods=["POST"])
+def create_report():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "INVALID_JSON",
+                "message": "A valid JSON object is required"
+            }
+        }), 400
+
+    required_fields = [
+        "device_id",
+        "timestamp",
+        "latitude",
+        "longitude",
+        "event_type",
+        "confidence",
+        "source"
+    ]
+
+    for field in required_fields:
+        if field not in data or data[field] is None:
+            return jsonify({
+                "success": False,
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": f"Missing required field: {field}"
+                }
+            }), 400
+
+    try:
+        device_id = data["device_id"]
+
+        if not isinstance(device_id, str) or not device_id.strip():
+            raise ValueError("device_id must be a non-empty string")
+
+        timestamp = data["timestamp"]
+
+        if not isinstance(timestamp, str):
+            raise ValueError("timestamp must be a string")
+
+        parsed_time = datetime.fromisoformat(
+            timestamp.replace("Z", "+00:00")
+        )
+
+        if parsed_time.tzinfo is None:
+            raise ValueError("timestamp must include a timezone")
+
+        latitude = float(data["latitude"])
+        longitude = float(data["longitude"])
+        confidence = float(data["confidence"])
+
+        if not math.isfinite(latitude) or not -90 <= latitude <= 90:
+            raise ValueError("Invalid latitude")
+
+        if not math.isfinite(longitude) or not -180 <= longitude <= 180:
+            raise ValueError("Invalid longitude")
+
+        if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+            raise ValueError("Confidence must be between 0 and 1")
+
+        event_type = data["event_type"]
+
+        if event_type not in ["normal", "speed_breaker", "pothole"]:
+            raise ValueError("Invalid event_type")
+
+        source = data["source"]
+
+        if source not in ["live", "simulation"]:
+            raise ValueError("Invalid source")
+
+        sensor_values = {}
+
+        for field in [
+            "acceleration_magnitude",
+            "peak_acceleration",
+            "gyroscope_magnitude"
+        ]:
+            value = data.get(field)
+
+            if value is not None:
+                value = float(value)
+
+                if not math.isfinite(value):
+                    raise ValueError(f"{field} must be finite")
+
+            sensor_values[field] = value
+
+        report_data = {
+            "device_id": device_id.strip(),
+            "timestamp": timestamp,
+            "latitude": latitude,
+            "longitude": longitude,
+            "event_type": event_type,
+            "confidence": confidence,
+            "source": source,
+            **sensor_values
+        }
+
+        canonical_data = serialize_report_data(report_data)
+
+    except (ValueError, TypeError, OverflowError) as error:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": str(error)
+            }
+        }), 400
+
+    # Generate SHA-256 integrity hash
+    integrity_hash = hashlib.sha256(
+        canonical_data.encode("utf-8")
+    ).hexdigest()
+
+    # Generate RSA digital signature
+    try:
+        digital_signature = sign_data(canonical_data)
+    except (FileNotFoundError, RuntimeError, ValueError):
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "SIGNING_ERROR",
+                "message": "Unable to sign road report"
+            }
+        }), 500
+
+    connection = get_db_connection()
+
+    try:
+        cursor = connection.execute("""
+            INSERT INTO road_reports (
+                device_id,
+                timestamp,
+                latitude,
+                longitude,
+                acceleration_magnitude,
+                peak_acceleration,
+                gyroscope_magnitude,
+                event_type,
+                confidence,
+                source,
+                integrity_hash,
+                digital_signature
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            device_id.strip(),
+            timestamp,
+            latitude,
+            longitude,
+            sensor_values["acceleration_magnitude"],
+            sensor_values["peak_acceleration"],
+            sensor_values["gyroscope_magnitude"],
+            event_type,
+            confidence,
+            source,
+            integrity_hash,
+            digital_signature
+        ))
+
+        connection.commit()
+        report_id = cursor.lastrowid
+
+    finally:
+        connection.close()
+
+    return jsonify({
+        "success": True,
+        "message": "Road report submitted successfully",
+        "data": {
+            "report_id": report_id,
+            "verification_status": "pending",
+            "integrity_hash": integrity_hash,
+            "digital_signature_generated": True
+        }
+    }), 201
+
+
+# --------------------------------------------------
+# 3. GET ALL REPORTS WITH OPTIONAL FILTERS
+# --------------------------------------------------
+
+@api.route("/reports", methods=["GET"])
+def get_reports():
+
+    connection = get_db_connection()
+
+    try:
+        query = "SELECT * FROM road_reports WHERE 1=1"
+        parameters = []
+
+        event_type = request.args.get("event_type")
+
+        if event_type:
+            if event_type not in [
+                "normal", "speed_breaker", "pothole"
+            ]:
+                return jsonify({
+                    "success": False,
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid event_type filter"
+                    }
+                }), 400
+
+            query += " AND event_type = ?"
+            parameters.append(event_type)
+
+        source = request.args.get("source")
+
+        if source:
+            if source not in ["live", "simulation"]:
+                return jsonify({
+                    "success": False,
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid source filter"
+                    }
+                }), 400
+
+            query += " AND source = ?"
+            parameters.append(source)
+
+        query += " ORDER BY report_id DESC"
+
+        rows = connection.execute(
+            query, parameters
+        ).fetchall()
+
+        return jsonify({
+            "success": True,
+            "count": len(rows),
+            "data": [dict(row) for row in rows]
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 4. GET ONE REPORT
+# --------------------------------------------------
+
+@api.route("/reports/<int:report_id>", methods=["GET"])
+def get_report(report_id):
+
+    connection = get_db_connection()
+
+    try:
+        report = connection.execute(
+            "SELECT * FROM road_reports WHERE report_id = ?",
+            (report_id,)
+        ).fetchone()
+
+        if report is None:
+            return jsonify({
+                "success": False,
+                "error": {
+                    "code": "NOT_FOUND",
+                    "message": "Road report not found"
+                }
+            }), 404
+
+        return jsonify({
+            "success": True,
+            "data": dict(report)
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 5. VERIFY SHA-256 AND RSA DIGITAL SIGNATURE
+# --------------------------------------------------
+
+@api.route("/reports/<int:report_id>/verify", methods=["GET"])
+def verify_report(report_id):
+
+    connection = get_db_connection()
+
+    try:
+        report = connection.execute(
+            "SELECT * FROM road_reports WHERE report_id = ?",
+            (report_id,)
+        ).fetchone()
+
+        if report is None:
+            return jsonify({
+                "success": False,
+                "error": {
+                    "code": "NOT_FOUND",
+                    "message": "Road report not found"
+                }
+            }), 404
+
+        stored_hash = report["integrity_hash"]
+        stored_signature = report["digital_signature"]
+
+        calculated_hash = calculate_report_hash(report)
+
+        hash_valid = (
+            stored_hash is not None
+            and hmac.compare_digest(
+                stored_hash,
+                calculated_hash
+            )
+        )
+
+        # Reconstruct the exact original data representation
+        report_data = {
+            "device_id": report["device_id"],
+            "timestamp": report["timestamp"],
+            "latitude": report["latitude"],
+            "longitude": report["longitude"],
+            "event_type": report["event_type"],
+            "confidence": report["confidence"],
+            "source": report["source"],
+            "acceleration_magnitude": report["acceleration_magnitude"],
+            "peak_acceleration": report["peak_acceleration"],
+            "gyroscope_magnitude": report["gyroscope_magnitude"]
+        }
+
+        canonical_data = serialize_report_data(report_data)
+
+        signature_valid = (
+            stored_signature is not None
+            and verify_signature(
+                canonical_data,
+                stored_signature
+            )
+        )
+
+        is_valid = hash_valid and signature_valid
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "report_id": report_id,
+                "hash_valid": hash_valid,
+                "signature_valid": signature_valid,
+                "integrity_valid": is_valid,
+                "verification_status": (
+                    "verified" if is_valid else "tampered"
+                )
+            }
+        }), 200
+
+    finally:
+        connection.close()
