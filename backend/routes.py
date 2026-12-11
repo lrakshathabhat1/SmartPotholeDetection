@@ -719,3 +719,317 @@ def get_clusters():
 
     finally:
         connection.close()
+
+
+# --------------------------------------------------
+# 9. ANDROID SENSOR READING APIs
+# --------------------------------------------------
+
+@api.route("/sensor-readings", methods=["POST"])
+def submit_sensor_reading():
+    """Validate and store one raw Android sensor reading."""
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "message": "A valid JSON object is required"
+        }), 400
+
+    required_fields = [
+        "device_id",
+        "timestamp",
+        "acceleration_unit",
+        "gyroscope_unit"
+    ]
+
+    missing_fields = [
+        field for field in required_fields
+        if field not in data or data[field] in (None, "")
+    ]
+
+    if missing_fields:
+        return jsonify({
+            "success": False,
+            "message": "Missing required fields",
+            "fields": missing_fields
+        }), 400
+
+    device_id = data["device_id"]
+
+    if not isinstance(device_id, str) or not device_id.strip():
+        return jsonify({
+            "success": False,
+            "message": "device_id must be a non-empty string"
+        }), 400
+
+    if len(device_id) > 100:
+        return jsonify({
+            "success": False,
+            "message": "device_id is too long"
+        }), 400
+
+    timestamp = data["timestamp"]
+
+    if not isinstance(timestamp, str):
+        return jsonify({
+            "success": False,
+            "message": "timestamp must be an ISO 8601 string"
+        }), 400
+
+    try:
+        datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "message": "Invalid timestamp"
+        }), 400
+
+    if data["acceleration_unit"] != "m/s^2":
+        return jsonify({
+            "success": False,
+            "message": "Unsupported acceleration unit"
+        }), 400
+
+    if data["gyroscope_unit"] != "degrees/second":
+        return jsonify({
+            "success": False,
+            "message": "Unsupported gyroscope unit"
+        }), 400
+
+    numeric_fields = [
+        "latitude",
+        "longitude",
+        "gps_accuracy",
+        "acceleration_x",
+        "acceleration_y",
+        "acceleration_z",
+        "acceleration_magnitude",
+        "peak_acceleration",
+        "gyroscope_alpha",
+        "gyroscope_beta",
+        "gyroscope_gamma",
+        "gyroscope_magnitude",
+        "sampling_interval_ms"
+    ]
+
+    numeric_values = {}
+
+    for field in numeric_fields:
+        value = data.get(field)
+
+        if value is None or value == "":
+            numeric_values[field] = None
+            continue
+
+        if isinstance(value, bool):
+            return jsonify({
+                "success": False,
+                "message": f"{field} must be numeric"
+            }), 400
+
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "message": f"{field} must be numeric"
+            }), 400
+
+        if not math.isfinite(number):
+            return jsonify({
+                "success": False,
+                "message": f"{field} must be finite"
+            }), 400
+
+        numeric_values[field] = number
+
+    latitude = numeric_values["latitude"]
+    longitude = numeric_values["longitude"]
+
+    if latitude is not None and not -90 <= latitude <= 90:
+        return jsonify({
+            "success": False,
+            "message": "Invalid latitude"
+        }), 400
+
+    if longitude is not None and not -180 <= longitude <= 180:
+        return jsonify({
+            "success": False,
+            "message": "Invalid longitude"
+        }), 400
+
+    for field in [
+        "gps_accuracy",
+        "acceleration_magnitude",
+        "peak_acceleration",
+        "gyroscope_magnitude"
+    ]:
+        value = numeric_values[field]
+
+        if value is not None and value < 0:
+            return jsonify({
+                "success": False,
+                "message": f"{field} cannot be negative"
+            }), 400
+
+    interval = numeric_values["sampling_interval_ms"]
+
+    if interval is not None:
+        if interval <= 0 or not interval.is_integer():
+            return jsonify({
+                "success": False,
+                "message": "sampling_interval_ms must be a positive integer"
+            }), 400
+
+    allowed_acceleration_sources = [
+        "acceleration_excluding_gravity",
+        "acceleration_including_gravity",
+        "unavailable"
+    ]
+
+    acceleration_source = data.get("acceleration_source")
+
+    if (
+        acceleration_source is not None
+        and acceleration_source not in allowed_acceleration_sources
+    ):
+        return jsonify({
+            "success": False,
+            "message": "Invalid acceleration_source"
+        }), 400
+
+    allowed_holding_methods = [
+        "handheld",
+        "pocket",
+        "secure_vehicle_mount",
+        "other"
+    ]
+
+    holding_method = data.get("holding_method")
+
+    if (
+        holding_method is not None
+        and holding_method not in allowed_holding_methods
+    ):
+        return jsonify({
+            "success": False,
+            "message": "Invalid holding_method"
+        }), 400
+
+    allowed_activities = [
+        "stationary",
+        "walking",
+        "vehicle",
+        "mixed",
+        "unknown"
+    ]
+
+    activity_context = data.get("activity_context")
+
+    if (
+        activity_context is not None
+        and activity_context not in allowed_activities
+    ):
+        return jsonify({
+            "success": False,
+            "message": "Invalid activity_context"
+        }), 400
+
+    try:
+        connection = get_db_connection()
+
+        cursor = connection.execute("""
+            INSERT INTO sensor_readings (
+                device_id,
+                timestamp,
+                latitude,
+                longitude,
+                gps_accuracy,
+                acceleration_x,
+                acceleration_y,
+                acceleration_z,
+                acceleration_magnitude,
+                peak_acceleration,
+                gyroscope_alpha,
+                gyroscope_beta,
+                gyroscope_gamma,
+                gyroscope_magnitude,
+                acceleration_source,
+                acceleration_unit,
+                gyroscope_unit,
+                sampling_interval_ms,
+                holding_method,
+                activity_context,
+                source_type
+            )
+            VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            )
+        """, (
+            device_id.strip(),
+            timestamp,
+            latitude,
+            longitude,
+            numeric_values["gps_accuracy"],
+            numeric_values["acceleration_x"],
+            numeric_values["acceleration_y"],
+            numeric_values["acceleration_z"],
+            numeric_values["acceleration_magnitude"],
+            numeric_values["peak_acceleration"],
+            numeric_values["gyroscope_alpha"],
+            numeric_values["gyroscope_beta"],
+            numeric_values["gyroscope_gamma"],
+            numeric_values["gyroscope_magnitude"],
+            acceleration_source,
+            data["acceleration_unit"],
+            data["gyroscope_unit"],
+            int(interval) if interval is not None else None,
+            holding_method,
+            activity_context,
+            "real_android_sensor_test"
+        ))
+
+        reading_id = cursor.lastrowid
+        connection.commit()
+        connection.close()
+
+        return jsonify({
+            "success": True,
+            "message": "Sensor reading stored successfully",
+            "reading_id": reading_id
+        }), 201
+
+    except Exception:
+        return jsonify({
+            "success": False,
+            "message": "Could not store sensor reading"
+        }), 500
+
+
+@api.route("/sensor-readings", methods=["GET"])
+def get_sensor_readings():
+    """Retrieve stored Android sensor readings."""
+
+    connection = get_db_connection()
+
+    try:
+        rows = connection.execute("""
+            SELECT *
+            FROM sensor_readings
+            ORDER BY reading_id DESC
+            LIMIT 500
+        """).fetchall()
+
+        readings = [dict(row) for row in rows]
+
+        return jsonify({
+            "success": True,
+            "count": len(readings),
+            "data": readings
+        }), 200
+
+    finally:
+        connection.close()

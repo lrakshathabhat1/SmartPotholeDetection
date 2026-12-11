@@ -1,10 +1,15 @@
 
-from flask import Flask, render_template
+from pathlib import Path
+
+from flask import Flask, render_template, send_from_directory
 from flask_cors import CORS
 
 from config import Config
 from backend.database import initialize_database
 from backend.routes import api
+
+
+BASE_DIR = Path(__file__).resolve().parent
 
 app = Flask(
     __name__,
@@ -12,20 +17,26 @@ app = Flask(
     static_folder="frontend/static"
 )
 
-# Load application configuration
 app.config.from_object(Config)
 
-# Enable API access from the frontend
 CORS(app)
+
 app.register_blueprint(api)
 
-# Initialize SQLite database
 initialize_database()
 
 
 @app.route("/")
 def dashboard():
     return render_template("dashboard.html")
+
+
+@app.route("/mobile")
+def mobile_sensor():
+    return send_from_directory(
+        BASE_DIR / "sensor_ml",
+        "mobile_sensor.html"
+    )
 
 
 @app.route("/api/health")
@@ -37,4 +48,8 @@ def health():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=True
+    )

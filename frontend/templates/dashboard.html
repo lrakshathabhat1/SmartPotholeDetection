@@ -1,4 +1,4 @@
-
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,13 +8,11 @@
 
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
-    <!-- Leaflet map styles -->
     <link
         rel="stylesheet"
         href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     />
 
-    <!-- Lucide icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 
@@ -22,7 +20,6 @@
 
 <div class="app-container">
 
-    <!-- Sidebar -->
     <aside class="sidebar">
 
         <div class="brand">
@@ -51,6 +48,11 @@
             <a href="#reports" class="nav-link">
                 <i data-lucide="clipboard-list"></i>
                 <span>Reports</span>
+            </a>
+
+            <a href="#sensor-data" class="nav-link">
+                <i data-lucide="smartphone"></i>
+                <span>Sensor Data</span>
             </a>
 
             <a href="#clusters" class="nav-link">
@@ -90,7 +92,6 @@
 
     </aside>
 
-    <!-- Main content -->
     <main class="main-content">
 
         <header class="topbar">
@@ -177,7 +178,6 @@
             </div>
 
             <div class="map-card">
-
                 <div id="map"></div>
 
                 <div class="map-legend">
@@ -185,12 +185,11 @@
                     <span><i class="legend-dot medium"></i> Medium</span>
                     <span><i class="legend-dot high"></i> High</span>
                 </div>
-
             </div>
 
         </section>
 
-        <!-- Recent reports -->
+        <!-- Recent Reports -->
         <section class="dashboard-section" id="reports">
 
             <div class="section-heading">
@@ -230,6 +229,99 @@
                 PDI (Pothole Damage Index) is a prototype score from 0 to 100.
                 Older reports without sensor measurements may not have a score.
             </p>
+
+        </section>
+
+        <!-- Android Sensor Data -->
+        <section class="dashboard-section" id="sensor-data">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Android Sensor Data</h2>
+                    <p>Raw readings collected from mobile devices.</p>
+                </div>
+
+                <button class="secondary-button" id="refreshSensorData">
+                    <i data-lucide="refresh-cw"></i>
+                    Refresh readings
+                </button>
+            </div>
+
+            <div class="stats-grid">
+
+                <article class="stat-card">
+                    <div class="stat-top">
+                        <span>Total Readings</span>
+                        <i data-lucide="database"></i>
+                    </div>
+                    <h3 id="sensorTotal">--</h3>
+                    <p>Stored sensor records</p>
+                </article>
+
+                <article class="stat-card">
+                    <div class="stat-top">
+                        <span>Valid Acceleration</span>
+                        <i data-lucide="activity"></i>
+                    </div>
+                    <h3 id="sensorAcceleration">--</h3>
+                    <p>Readings with acceleration</p>
+                </article>
+
+                <article class="stat-card">
+                    <div class="stat-top">
+                        <span>Valid Gyroscope</span>
+                        <i data-lucide="rotate-3d"></i>
+                    </div>
+                    <h3 id="sensorGyroscope">--</h3>
+                    <p>Readings with gyroscope data</p>
+                </article>
+
+                <article class="stat-card">
+                    <div class="stat-top">
+                        <span>GPS Available</span>
+                        <i data-lucide="map-pin"></i>
+                    </div>
+                    <h3 id="sensorGPS">--</h3>
+                    <p>Readings with coordinates</p>
+                </article>
+
+            </div>
+
+            <div class="content-card">
+                <h3>Latest Mobile Sensor Readings</h3>
+
+                <p class="table-note">
+                    These are raw sensor measurements. They are not
+                    automatically classified as potholes.
+                </p>
+
+                <div id="sensorStatus" class="table-note">
+                    Loading sensor readings...
+                </div>
+
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Reading ID</th>
+                                <th>Device</th>
+                                <th>Timestamp</th>
+                                <th>Acceleration (m/s²)</th>
+                                <th>Peak Acceleration</th>
+                                <th>Gyroscope (°/s)</th>
+                                <th>GPS Coordinates</th>
+                                <th>Activity</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="sensorTableBody">
+                            <tr>
+                                <td colspan="8">Loading sensor data...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
 
         </section>
 
@@ -333,11 +425,9 @@
 
 </div>
 
-<!-- Libraries -->
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-<!-- Dashboard functionality -->
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 
 <script>
@@ -346,3 +436,4 @@
 
 </body>
 </html>
+```

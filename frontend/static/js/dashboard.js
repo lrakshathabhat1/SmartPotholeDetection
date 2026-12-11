@@ -98,9 +98,7 @@ async function fetchAPI(endpoint) {
     const response = await fetch(endpoint);
 
     if (!response.ok) {
-        throw new Error(
-            `API request failed: ${response.status}`
-        );
+        throw new Error(`API request failed: ${response.status}`);
     }
 
     const result = await response.json();
@@ -190,12 +188,10 @@ async function loadDashboardData() {
             severityResult,
             clustersResult
         ] = await Promise.all([
-
             fetchAPI("/api/reports"),
             fetchAPI("/api/analytics/summary"),
             fetchAPI("/api/analytics/severity"),
             fetchAPI("/api/clusters")
-
         ]);
 
         if (!Array.isArray(reportsResult.data)) {
@@ -221,15 +217,12 @@ async function loadDashboardData() {
         usingDemoFallback = false;
 
         console.log("Backend connected successfully.");
-
         console.log("Reports:", dashboardReports.length);
-
         console.log("DBSCAN clusters:", dashboardClusters);
 
     } catch (error) {
 
         console.error("Dashboard loading error:", error);
-
         console.warn("Using demo fallback data.");
 
         dashboardReports =
@@ -247,20 +240,14 @@ async function loadDashboardData() {
         };
 
         dashboardClusters = [];
-
         dashboardNoiseReports = [];
-
         clusterParameters = {};
     }
 
     updateStatistics();
-
     displayReports();
-
     renderMapMarkers();
-
     renderClusters();
-
     createCharts();
 }
 
@@ -372,17 +359,13 @@ function displayReports() {
     if (dashboardReports.length === 0) {
 
         const row = document.createElement("tr");
-
         const cell = document.createElement("td");
 
         cell.colSpan = 7;
-
         cell.textContent = "No reports available.";
-
         cell.style.textAlign = "center";
 
         row.appendChild(cell);
-
         tableBody.appendChild(row);
 
         return;
@@ -449,6 +432,7 @@ function displayReports() {
         tableBody.appendChild(row);
     });
 }
+
 
 /* =========================================
    9. DBSCAN CLUSTER DISPLAY
@@ -529,7 +513,6 @@ function renderClusters() {
             </div>
 
             <div class="cluster-details">
-
                 <p>
                     <strong>Centre latitude:</strong>
                     ${escapeHTML(cluster.center_latitude)}
@@ -544,14 +527,12 @@ function renderClusters() {
                     <strong>Grouped reports:</strong>
                     ${escapeHTML(reportList)}
                 </p>
-
             </div>
         `;
 
         container.appendChild(card);
     });
 
-    // Display reports that DBSCAN could not assign to a cluster.
     const noiseSection = document.createElement("div");
 
     noiseSection.className = "noise-section";
@@ -733,9 +714,7 @@ function renderMapMarkers() {
                     `,
 
                     iconSize: [34, 34],
-
                     iconAnchor: [17, 17],
-
                     popupAnchor: [0, -17]
                 })
             }
@@ -830,17 +809,15 @@ function setupMapLayerSelector() {
         map.removeLayer(currentTileLayer);
 
         if (this.value === "satellite") {
-
             currentTileLayer = satelliteLayer;
-
         } else {
-
             currentTileLayer = streetLayer;
         }
 
         currentTileLayer.addTo(map);
     });
 }
+
 
 /* =========================================
    14. ANALYTICS CHARTS
@@ -909,11 +886,9 @@ function createCharts() {
             options: {
 
                 responsive: true,
-
                 maintainAspectRatio: true,
 
                 plugins: {
-
                     legend: {
                         position: "bottom"
                     }
@@ -951,7 +926,6 @@ function createCharts() {
                     ],
 
                     backgroundColor: "#26734D",
-
                     borderRadius: 5
                 }]
             },
@@ -959,15 +933,11 @@ function createCharts() {
             options: {
 
                 responsive: true,
-
                 maintainAspectRatio: true,
 
                 scales: {
-
                     y: {
-
                         beginAtZero: true,
-
                         ticks: {
                             precision: 0
                         }
@@ -975,7 +945,6 @@ function createCharts() {
                 },
 
                 plugins: {
-
                     legend: {
                         display: false
                     }
@@ -1006,7 +975,6 @@ function setupButtons() {
         document.getElementById("exportCsv");
 
     if (exportButton) {
-
         exportButton.addEventListener("click", exportReports);
     }
 
@@ -1032,7 +1000,215 @@ function setupButtons() {
 
 
 /* =========================================
-   17. START DASHBOARD
+   17. ANDROID SENSOR DATA
+========================================= */
+
+async function loadSensorReadings() {
+
+    const tableBody =
+        document.getElementById("sensorTableBody");
+
+    const status =
+        document.getElementById("sensorStatus");
+
+    if (!tableBody) return;
+
+    try {
+
+        if (status) {
+            status.textContent = "Loading sensor readings...";
+        }
+
+        const result =
+            await fetchAPI("/api/sensor-readings");
+
+        const readings = Array.isArray(result.data)
+            ? result.data
+            : [];
+
+        // Calculate sensor statistics.
+        const total = readings.length;
+
+        const validAcceleration = readings.filter(
+            reading =>
+                reading.acceleration_magnitude !== null &&
+                reading.acceleration_magnitude !== undefined
+        ).length;
+
+        const validGyroscope = readings.filter(
+            reading =>
+                reading.gyroscope_magnitude !== null &&
+                reading.gyroscope_magnitude !== undefined
+        ).length;
+
+        const validGPS = readings.filter(
+            reading =>
+                reading.latitude !== null &&
+                reading.latitude !== undefined &&
+                reading.longitude !== null &&
+                reading.longitude !== undefined
+        ).length;
+
+        // Update summary cards.
+        document.getElementById("sensorTotal").textContent = total;
+
+        document.getElementById("sensorAcceleration").textContent =
+            validAcceleration;
+
+        document.getElementById("sensorGyroscope").textContent =
+            validGyroscope;
+
+        document.getElementById("sensorGPS").textContent =
+            validGPS;
+
+        tableBody.innerHTML = "";
+
+        if (readings.length === 0) {
+
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+
+            cell.colSpan = 8;
+            cell.textContent = "No mobile sensor readings available.";
+            cell.style.textAlign = "center";
+
+            row.appendChild(cell);
+            tableBody.appendChild(row);
+
+            if (status) {
+                status.textContent = "No sensor readings found.";
+            }
+
+            return;
+        }
+
+        // Format numerical values safely.
+        function formatValue(value, decimals = 3) {
+
+            if (
+                value === null ||
+                value === undefined ||
+                value === ""
+            ) {
+                return "—";
+            }
+
+            const number = Number(value);
+
+            return Number.isFinite(number)
+                ? number.toFixed(decimals)
+                : "—";
+        }
+
+        // Display latest 20 readings.
+        readings.slice(0, 20).forEach(reading => {
+
+            const row = document.createElement("tr");
+
+            const timestamp = reading.timestamp
+                ? new Date(reading.timestamp).toLocaleString()
+                : "—";
+
+            const coordinates =
+                reading.latitude !== null &&
+                reading.latitude !== undefined &&
+                reading.longitude !== null &&
+                reading.longitude !== undefined
+                    ? `${formatValue(reading.latitude, 5)}, ${formatValue(reading.longitude, 5)}`
+                    : "GPS unavailable";
+
+            const values = [
+                `#${reading.reading_id ?? "—"}`,
+                reading.device_id ?? "—",
+                timestamp,
+                formatValue(reading.acceleration_magnitude),
+                formatValue(reading.peak_acceleration),
+                formatValue(reading.gyroscope_magnitude),
+                coordinates,
+                reading.activity_context ?? "—"
+            ];
+
+            values.forEach(value => {
+
+                const cell = document.createElement("td");
+
+                cell.textContent = value;
+
+                row.appendChild(cell);
+            });
+
+            tableBody.appendChild(row);
+        });
+
+        if (status) {
+
+            status.textContent =
+                `Showing ${Math.min(readings.length, 20)} of ${total} returned readings. ` +
+                "Data is retrieved from the backend database.";
+        }
+
+        console.log("Sensor readings loaded:", total);
+
+    } catch (error) {
+
+        console.error("Sensor data loading error:", error);
+
+        tableBody.innerHTML = "";
+
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+
+        cell.colSpan = 8;
+
+        cell.textContent =
+            "Unable to load sensor readings. Please try refreshing.";
+
+        cell.style.textAlign = "center";
+
+        row.appendChild(cell);
+        tableBody.appendChild(row);
+
+        if (status) {
+            status.textContent = "Sensor API connection failed.";
+        }
+
+        document.getElementById("sensorTotal").textContent = "—";
+
+        document.getElementById("sensorAcceleration").textContent = "—";
+
+        document.getElementById("sensorGyroscope").textContent = "—";
+
+        document.getElementById("sensorGPS").textContent = "—";
+    }
+}
+
+
+/* =========================================
+   18. SENSOR REFRESH BUTTON
+========================================= */
+
+function setupSensorRefresh() {
+
+    const refreshButton =
+        document.getElementById("refreshSensorData");
+
+    if (!refreshButton) return;
+
+    refreshButton.addEventListener("click", async function () {
+
+        refreshButton.disabled = true;
+
+        try {
+            await loadSensorReadings();
+        } finally {
+            refreshButton.disabled = false;
+        }
+    });
+}
+
+
+/* =========================================
+   19. START DASHBOARD
 ========================================= */
 
 document.addEventListener("DOMContentLoaded", async function () {
@@ -1043,7 +1219,12 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     setupButtons();
 
+    setupSensorRefresh();
+
     await loadDashboardData();
+
+    // Sensor data loads independently from report data.
+    await loadSensorReadings();
 
     console.log(
         usingDemoFallback
