@@ -1,10 +1,12 @@
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, Response
 from datetime import datetime
 import json
 import hashlib
 import math
 import hmac
+import csv
+import io
 
 from backend.database import get_db_connection
 from backend.security import sign_data, verify_signature
@@ -14,23 +16,8 @@ api = Blueprint("api", __name__, url_prefix="/api")
 
 
 # --------------------------------------------------
-# 1. CREATE CANONICAL REPORT DATA
+# 1. COMMON HELPER FUNCTIONS
 # --------------------------------------------------
-
-def prepare_report_data(data):
-    return {
-        "device_id": data["device_id"].strip(),
-        "timestamp": data["timestamp"],
-        "latitude": float(data["latitude"]),
-        "longitude": float(data["longitude"]),
-        "event_type": data["event_type"],
-        "confidence": float(data["confidence"]),
-        "source": data["source"],
-        "acceleration_magnitude": data.get("acceleration_magnitude"),
-        "peak_acceleration": data.get("peak_acceleration"),
-        "gyroscope_magnitude": data.get("gyroscope_magnitude")
-    }
-
 
 def serialize_report_data(report_data):
     return json.dumps(
@@ -60,6 +47,53 @@ def calculate_report_hash(report):
     return hashlib.sha256(
         canonical_data.encode("utf-8")
     ).hexdigest()
+
+
+def build_report_query():
+    """Build a safely parameterized report query with filters."""
+
+    query = "SELECT * FROM road_reports WHERE 1=1"
+    parameters = []
+
+    event_type = request.args.get("event_type")
+
+    if event_type:
+        if event_type not in ["normal", "speed_breaker", "pothole"]:
+            return None, None, "Invalid event_type filter"
+
+        query += " AND event_type = ?"
+        parameters.append(event_type)
+
+    source = request.args.get("source")
+
+    if source:
+        if source not in ["live", "simulation"]:
+            return None, None, "Invalid source filter"
+
+        query += " AND source = ?"
+        parameters.append(source)
+
+    severity = request.args.get("severity")
+
+    if severity:
+        if severity not in ["low", "medium", "high"]:
+            return None, None, "Invalid severity filter"
+
+        query += " AND severity_level = ?"
+        parameters.append(severity)
+
+    return query, parameters, None
+
+
+def csv_safe_text(value):
+    """Protect text cells from spreadsheet formula injection."""
+
+    if isinstance(value, str) and value.startswith(
+        ("=", "+", "-", "@", "\t", "\r")
+    ):
+        return "'" + value
+
+    return value
 
 
 # --------------------------------------------------
@@ -188,6 +222,7 @@ def create_report():
     # Generate RSA digital signature
     try:
         digital_signature = sign_data(canonical_data)
+
     except (FileNotFoundError, RuntimeError, ValueError):
         return jsonify({
             "success": False,
@@ -250,52 +285,28 @@ def create_report():
 
 
 # --------------------------------------------------
-# 3. GET ALL REPORTS WITH OPTIONAL FILTERS
+# 3. GET ALL REPORTS WITH FILTERS
 # --------------------------------------------------
 
 @api.route("/reports", methods=["GET"])
 def get_reports():
 
+    query, parameters, error = build_report_query()
+
+    if error:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": error
+            }
+        }), 400
+
+    query += " ORDER BY report_id DESC"
+
     connection = get_db_connection()
 
     try:
-        query = "SELECT * FROM road_reports WHERE 1=1"
-        parameters = []
-
-        event_type = request.args.get("event_type")
-
-        if event_type:
-            if event_type not in [
-                "normal", "speed_breaker", "pothole"
-            ]:
-                return jsonify({
-                    "success": False,
-                    "error": {
-                        "code": "VALIDATION_ERROR",
-                        "message": "Invalid event_type filter"
-                    }
-                }), 400
-
-            query += " AND event_type = ?"
-            parameters.append(event_type)
-
-        source = request.args.get("source")
-
-        if source:
-            if source not in ["live", "simulation"]:
-                return jsonify({
-                    "success": False,
-                    "error": {
-                        "code": "VALIDATION_ERROR",
-                        "message": "Invalid source filter"
-                    }
-                }), 400
-
-            query += " AND source = ?"
-            parameters.append(source)
-
-        query += " ORDER BY report_id DESC"
-
         rows = connection.execute(
             query, parameters
         ).fetchall()
@@ -380,7 +391,6 @@ def verify_report(report_id):
             )
         )
 
-        # Reconstruct the exact original data representation
         report_data = {
             "device_id": report["device_id"],
             "timestamp": report["timestamp"],
@@ -418,6 +428,220 @@ def verify_report(report_id):
                 )
             }
         }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 6. ANALYTICS SUMMARY
+# --------------------------------------------------
+
+@api.route("/analytics/summary", methods=["GET"])
+def analytics_summary():
+
+    connection = get_db_connection()
+
+    try:
+        total = connection.execute("""
+            SELECT COUNT(*) AS total
+            FROM road_reports
+        """).fetchone()["total"]
+
+        event_counts = connection.execute("""
+            SELECT event_type, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY event_type
+        """).fetchall()
+
+        source_counts = connection.execute("""
+            SELECT source, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY source
+        """).fetchall()
+
+        severity_counts = connection.execute("""
+            SELECT severity_level, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY severity_level
+        """).fetchall()
+
+        events = {
+            "normal": 0,
+            "speed_breaker": 0,
+            "pothole": 0
+        }
+
+        for row in event_counts:
+            events[row["event_type"]] = row["count"]
+
+        sources = {
+            "live": 0,
+            "simulation": 0
+        }
+
+        for row in source_counts:
+            sources[row["source"]] = row["count"]
+
+        severity = {
+            "low": 0,
+            "medium": 0,
+            "high": 0,
+            "unassigned": 0
+        }
+
+        for row in severity_counts:
+            level = row["severity_level"]
+
+            if level is None:
+                severity["unassigned"] = row["count"]
+            elif level in severity:
+                severity[level] = row["count"]
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "total_reports": total,
+                "event_counts": events,
+                "source_counts": sources,
+                "severity_counts": severity,
+                "pdi_assigned_reports": (
+                    total - severity["unassigned"]
+                )
+            }
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 7. SEVERITY DISTRIBUTION
+# --------------------------------------------------
+
+@api.route("/analytics/severity", methods=["GET"])
+def severity_analytics():
+
+    connection = get_db_connection()
+
+    try:
+        rows = connection.execute("""
+            SELECT severity_level, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY severity_level
+        """).fetchall()
+
+        distribution = {
+            "low": 0,
+            "medium": 0,
+            "high": 0,
+            "unassigned": 0
+        }
+
+        for row in rows:
+            level = row["severity_level"]
+
+            if level is None:
+                distribution["unassigned"] = row["count"]
+            elif level in distribution:
+                distribution[level] = row["count"]
+
+        total = sum(distribution.values())
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "total_reports": total,
+                "severity_distribution": distribution
+            }
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 8. EXPORT REPORTS AS CSV
+# --------------------------------------------------
+
+@api.route("/reports/export", methods=["GET"])
+def export_reports():
+
+    query, parameters, error = build_report_query()
+
+    if error:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": error
+            }
+        }), 400
+
+    query += " ORDER BY report_id DESC"
+
+    connection = get_db_connection()
+
+    try:
+        rows = connection.execute(
+            query, parameters
+        ).fetchall()
+
+        output = io.StringIO()
+
+        columns = [
+            "report_id",
+            "device_id",
+            "timestamp",
+            "latitude",
+            "longitude",
+            "acceleration_magnitude",
+            "peak_acceleration",
+            "gyroscope_magnitude",
+            "event_type",
+            "confidence",
+            "source",
+            "severity_score",
+            "severity_level",
+            "verification_status",
+            "integrity_hash"
+        ]
+
+        writer = csv.DictWriter(
+            output,
+            fieldnames=columns,
+            extrasaction="ignore"
+        )
+
+        writer.writeheader()
+
+        for row in rows:
+            report = dict(row)
+
+            # Protect text fields in spreadsheet applications.
+            for field in [
+                "device_id",
+                "timestamp",
+                "event_type",
+                "source",
+                "severity_level",
+                "verification_status",
+                "integrity_hash"
+            ]:
+                report[field] = csv_safe_text(report.get(field))
+
+            writer.writerow(report)
+
+        csv_content = "\ufeff" + output.getvalue()
+
+        return Response(
+            csv_content,
+            mimetype="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition":
+                    "attachment; filename=roadwatch_reports.csv"
+            }
+        )
 
     finally:
         connection.close()
