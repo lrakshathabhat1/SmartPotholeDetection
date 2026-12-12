@@ -1,320 +1,402 @@
-# Common API Contract
-## Secure Crowdsourced Road Quality Monitoring and Pothole Severity Detection System
+# RoadWatch – API Contract
 
-**Project:** SmartPotholeDetection  
-**Backend:** Flask (Python)  
-**Database:** SQLite  
-**Frontend:** HTML, CSS, JavaScript  
-**Map:** Leaflet + OpenStreetMap  
-**API Format:** JSON  
-**API Base URL (local):** `http://127.0.0.1:5000/api`
+**Project:** Secure Crowdsourced Road Quality Monitoring and Pothole Severity Detection System  
+**Application:** RoadWatch  
+**Backend:** Flask + SQLite  
+**API Base URL:** `http://127.0.0.1:5000/api`  
+**Status:** Implemented local development API
 
 ---
 
-## 1. Purpose
+## 1. Overview
 
-This document defines the common API endpoints, request formats, response formats and data field names used by all four project members.
+The RoadWatch backend provides REST API endpoints for:
 
-Every member must follow this contract while developing their assigned module so that all components can be integrated smoothly.
+- Submitting and retrieving classified road reports.
+- Storing raw Android sensor readings.
+- Calculating pothole severity using the Pothole Damage Index (PDI).
+- Geographically grouping pothole reports using DBSCAN.
+- Generating analytics and CSV exports.
+- Verifying report integrity using SHA-256 hashes and RSA digital signatures.
 
-## 2. Team Responsibilities
+The system maintains two separate data flows:
 
-| Member | Responsibility | Main Contribution |
+1. **Classified road reports:** Sensor features are passed through the Random Forest prediction module and submitted to the report API.
+2. **Raw Android sensor readings:** Individual readings are stored separately for monitoring and future model development. They are not automatically classified by the current model.
+
+## 2. General API Conventions
+
+| Property | Convention |
+|---|---|
+| Protocol | HTTP |
+| Data format | JSON |
+| Character encoding | UTF-8 |
+| Database | SQLite |
+| Latitude | Decimal degrees |
+| Longitude | Decimal degrees |
+| Acceleration | m/s² |
+| Classified report gyroscope magnitude | rad/s |
+| Raw Android gyroscope measurements | degrees/second |
+| Confidence | Decimal between 0 and 1 |
+| Timestamp | ISO 8601 string |
+| Missing optional values | null |
+
+The API runs locally during development at `http://127.0.0.1:5000`.
+
+## 3. Road Report API
+
+### 3.1 Submit a Road Report
+
+**Endpoint:** `POST /api/reports`
+
+Submits a classified road event to the backend.
+
+Required JSON fields:
+
+| Field | Type | Description |
 |---|---|---|
-| Member 1 | Frontend & Integration | Dashboard, map, charts and API integration |
-| Member 2 | Sensors & Machine Learning | Sensor collection, preprocessing and event prediction |
-| Member 3 | Backend, Database & Security | Flask APIs, SQLite and cryptographic security |
-| Member 4 | Clustering & Severity | DBSCAN clustering, PDI and analytics |
+| device_id | String | Device identifier |
+| timestamp | String | ISO 8601 timestamp with timezone |
+| latitude | Number | GPS latitude |
+| longitude | Number | GPS longitude |
+| event_type | String | normal, speed_breaker, or pothole |
+| confidence | Number | Model confidence from 0 to 1 |
+| source | String | live or simulation |
 
-## 3. Common Data Standards
+Optional sensor fields:
 
-All team members must follow these conventions:
+| Field | Type | Description |
+|---|---|---|
+| acceleration_magnitude | Number | Acceleration magnitude in m/s² |
+| peak_acceleration | Number | Peak acceleration in m/s² |
+| gyroscope_magnitude | Number | Gyroscope magnitude in rad/s |
 
-- API communication must use JSON.
-- Latitude and longitude must use decimal degrees.
-- Acceleration values must use m/s².
-- Gyroscope magnitude must use rad/s.
-- Confidence must be a decimal between 0 and 1.
-- Timestamps must use ISO 8601 format, preferably UTC.
-- IDs must be unique.
-- Missing optional values must be represented as `null`, not arbitrary text.
-- Simulated data must be clearly identified using `"source": "simulation"`.
-
-### Allowed event types
-
-- `normal`
-- `speed_breaker`
-- `pothole`
-
-### Allowed data sources
-
-- `live`
-- `simulation`
-
-## 4. Standard Sensor Report Format
-
-Member 2 must use this structure when sending a detected road event to the backend.
-
-### POST `/api/reports`
-
-**Request body:**
+Example request:
 
 ```json
 {
-  "device_id": "DEVICE_001",
-  "timestamp": "2026-12-11T10:30:00Z",
+  "device_id": "PHONE-SIM-001",
+  "timestamp": "2026-12-12T10:30:00Z",
   "latitude": 13.9299,
   "longitude": 75.5681,
-  "acceleration_magnitude": 15.2,
-  "peak_acceleration": 18.4,
-  "gyroscope_magnitude": 2.1,
+  "acceleration_magnitude": 17.0,
+  "peak_acceleration": 21.0,
+  "gyroscope_magnitude": 1.5,
   "event_type": "pothole",
-  "confidence": 0.91,
+  "confidence": 0.995,
   "source": "simulation"
 }
 ```
 
-**Expected response (example):**
+The backend validates the input, calculates the integrity hash, generates a digital signature, and stores the report.
 
-```json
-{
-  "success": true,
-  "message": "Report submitted successfully",
-  "data": {
-    "report_id": 1,
-    "verification_status": "pending"
-  }
-}
-```
+For pothole reports, PDI is calculated when all three sensor measurements are available.
 
-Member 3 is responsible for validating, securing and storing the submitted report.
+**Successful response:** HTTP 201.
 
-## 5. API Endpoints
+The response includes the submission status and report information, including the generated report ID, PDI result when available, and digital-signature status.
 
-### 5.1 Backend health
+### 3.2 Retrieve Road Reports
 
-**GET `/api/health`**
+**Endpoint:** `GET /api/reports`
 
-Checks whether the backend is running.
+Returns stored road reports.
 
-Example response:
+Optional query filters:
 
-```json
-{
-  "success": true,
-  "message": "Backend is running"
-}
-```
-
-### 5.2 Submit a road report
-
-**POST `/api/reports`**
-
-Accepts a new sensor-generated road event.
-
-Responsible member: Member 3.
-
-### 5.3 Retrieve all reports
-
-**GET `/api/reports`**
-
-Returns road reports stored in the database.
-
-Optional query parameters:
-
-- `event_type` – Filter by normal, speed_breaker or pothole.
-- `severity` – Filter by severity.
-- `source` – Filter by live or simulation.
+- `event_type`
+- `severity`
+- `source`
 
 Example:
 
-`GET /api/reports?event_type=pothole&severity=high`
+```text
+GET /api/reports?event_type=pothole
+```
 
-### 5.4 Retrieve an individual report
+### 3.3 Retrieve a Specific Report
 
-**GET `/api/reports/{report_id}`**
+**Endpoint:** `GET /api/reports/{report_id}`
 
-Returns the details of one report.
+Returns the details of a report identified by its unique ID.
 
 Example:
 
-`GET /api/reports/1`
+```text
+GET /api/reports/7
+```
 
-### 5.5 Retrieve pothole clusters
+### 3.4 Verify Report Integrity
 
-**GET `/api/clusters`**
+**Endpoint:** `GET /api/reports/{report_id}/verify`
 
-Returns geographically grouped road events calculated using DBSCAN.
+Checks the report's stored integrity hash and digital signature.
 
-Responsible member: Member 4, with integration through Member 3's backend.
+The verification result includes:
 
-Example response:
+- `hash_valid`
+- `signature_valid`
+- `integrity_valid`
+- `report_id`
+- `verification_status`
+
+A valid report should pass both hash and signature verification.
+
+### 3.5 Integrity Summary
+
+**Endpoint:** `GET /api/integrity/summary`
+
+Returns aggregate integrity information, including:
+
+- Total reports.
+- Signed reports.
+- Verified reports.
+- Pending reports.
+- Tampered reports.
+
+This endpoint provides a summary of report verification status.
+
+## 4. Raw Android Sensor Reading API
+
+### 4.1 Submit a Sensor Reading
+
+**Endpoint:** `POST /api/sensor-readings`
+
+Stores one raw sensor reading from the Android browser-based sensor collection page.
+
+Required fields:
+
+| Field | Type | Description |
+|---|---|---|
+| device_id | String | Device identifier |
+| timestamp | String | ISO 8601 timestamp |
+| acceleration_unit | String | Must be `m/s^2` |
+| gyroscope_unit | String | Must be `degrees/second` |
+
+Optional fields:
+
+| Field | Type | Description |
+|---|---|---|
+| latitude | Number | GPS latitude |
+| longitude | Number | GPS longitude |
+| gps_accuracy | Number | GPS accuracy |
+| acceleration_x | Number | X-axis acceleration |
+| acceleration_y | Number | Y-axis acceleration |
+| acceleration_z | Number | Z-axis acceleration |
+| acceleration_magnitude | Number | Acceleration magnitude |
+| peak_acceleration | Number | Peak acceleration |
+| gyroscope_alpha | Number | Gyroscope alpha value |
+| gyroscope_beta | Number | Gyroscope beta value |
+| gyroscope_gamma | Number | Gyroscope gamma value |
+| gyroscope_magnitude | Number | Gyroscope magnitude |
+| sampling_interval_ms | Number | Sampling interval |
+| acceleration_source | String | Acceleration measurement source |
+| holding_method | String | Phone holding position |
+| activity_context | String | Activity context |
+
+Example request:
 
 ```json
 {
-  "success": true,
-  "data": [
-    {
-      "cluster_id": 1,
-      "latitude": 13.9299,
-      "longitude": 75.5681,
-      "report_count": 8,
-      "severity_score": 78,
-      "severity_level": "high"
-    }
-  ]
+  "device_id": "ANDROID-DEVICE-001",
+  "timestamp": "2026-12-12T10:30:00Z",
+  "latitude": 13.92230,
+  "longitude": 75.58854,
+  "gps_accuracy": 10.0,
+  "acceleration_x": 0.2,
+  "acceleration_y": 0.1,
+  "acceleration_z": 0.3,
+  "acceleration_magnitude": 0.37,
+  "peak_acceleration": 0.5,
+  "gyroscope_alpha": 0.1,
+  "gyroscope_beta": 0.2,
+  "gyroscope_gamma": 0.1,
+  "gyroscope_magnitude": 0.25,
+  "acceleration_source": "acceleration_excluding_gravity",
+  "acceleration_unit": "m/s^2",
+  "gyroscope_unit": "degrees/second",
+  "sampling_interval_ms": 100,
+  "holding_method": "handheld",
+  "activity_context": "stationary"
 }
 ```
 
-### 5.6 Dashboard summary
+The backend validates and stores each reading separately.
 
-**GET `/api/analytics/summary`**
+**Successful response:** HTTP 201.
 
-Returns statistics required by the frontend dashboard.
+### 4.2 Retrieve Sensor Readings
 
-Example response:
+**Endpoint:** `GET /api/sensor-readings`
 
-```json
-{
-  "success": true,
-  "data": {
-    "total_reports": 120,
-    "total_potholes": 65,
-    "total_clusters": 12,
-    "high_severity_count": 18,
-    "medium_severity_count": 27,
-    "low_severity_count": 20
-  }
-}
-```
+Returns stored raw Android sensor readings.
 
-### 5.7 Severity distribution
+The dashboard uses this endpoint to display sensor statistics and recent readings.
 
-**GET `/api/analytics/severity`**
+**Important:** Raw Android readings are not automatically sent to the Random Forest classifier or used to calculate PDI. The current ML model uses a different feature distribution and gyroscope unit convention.
 
-Returns the number of reports in each severity category.
+## 5. Analytics API
 
-Example response:
+### 5.1 Analytics Summary
 
-```json
-{
-  "success": true,
-  "data": {
-    "low": 20,
-    "medium": 27,
-    "high": 18
-  }
-}
-```
+**Endpoint:** `GET /api/analytics/summary`
 
-### 5.8 Export reports
+Returns overall road monitoring statistics used by the dashboard.
 
-**GET `/api/reports/export`**
+### 5.2 Severity Analytics
 
-Exports report data for downloading, preferably in CSV format.
+**Endpoint:** `GET /api/analytics/severity`
 
-Responsible member: Member 3, with frontend integration by Member 1.
+Returns the distribution of road reports by severity category.
 
-## 6. Standard Report Response Format
+## 6. DBSCAN Clustering API
 
-When reports are retrieved, the backend should return a consistent structure.
+**Endpoint:** `GET /api/clusters`
 
-Example:
+Groups geographically nearby pothole reports using the DBSCAN clustering algorithm and the Haversine distance metric.
 
-```json
-{
-  "report_id": 1,
-  "device_id": "DEVICE_001",
-  "timestamp": "2026-12-11T10:30:00Z",
-  "latitude": 13.9299,
-  "longitude": 75.5681,
-  "event_type": "pothole",
-  "confidence": 0.91,
-  "source": "simulation",
-  "severity_score": 78,
-  "severity_level": "high",
-  "verification_status": "pending"
-}
-```
+Current parameters:
 
-The `severity_score` and `severity_level` are calculated by the clustering and severity module. They may be `null` until processing is complete.
+| Parameter | Value |
+|---|---|
+| Distance threshold (`eps`) | 50 metres |
+| Minimum samples (`min_samples`) | 2 |
+| Distance metric | Haversine |
+| Earth radius used | 6,371,000 metres |
 
-## 7. Pothole Damage Index (PDI)
+The response provides cluster information, report counts, geographic centres, grouped report IDs, and unclustered noise reports.
 
-Member 4 is responsible for calculating the Pothole Damage Index.
+Reports within the same geographic cluster represent nearby submissions. A cluster does not necessarily prove that every report describes a different physical pothole.
 
-The score must be between 0 and 100.
+## 7. CSV Export API
 
-Proposed severity categories:
+**Endpoint:** `GET /api/reports/export`
 
-| PDI Score | Severity |
+Exports road report records in CSV format for further analysis and reporting.
+
+## 8. Pothole Damage Index (PDI)
+
+PDI is a heuristic severity score between 0 and 100.
+
+Current sensor feature weights:
+
+| Sensor feature | Weight |
+|---|---:|
+| Peak acceleration | 50% |
+| Acceleration magnitude | 30% |
+| Gyroscope magnitude | 20% |
+
+Current severity categories:
+
+| PDI score | Severity |
 |---|---|
 | 0–30 | Low |
 | 31–60 | Medium |
 | 61–100 | High |
 
-The final calculation formula and the weights assigned to its factors must be agreed upon by Members 3 and 4 before implementation.
+PDI is calculated for pothole reports when all three required sensor measurements are available.
 
-The dashboard will display the score, severity category and corresponding map marker.
+**Note:** The current PDI formula and thresholds are project-specific heuristics. They are not an officially established road damage measurement standard.
 
-## 8. Standard Error Response
+## 9. Database Structure
 
-All API errors should follow a consistent format.
+The application uses SQLite and currently maintains two primary tables.
 
-Example:
+### 9.1 `road_reports`
 
-```json
-{
-  "success": false,
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Invalid latitude value"
-  }
-}
-```
+Stores classified road reports.
 
-Suggested HTTP status codes:
+Important columns:
 
-| Status | Meaning |
+- `report_id`
+- `device_id`
+- `timestamp`
+- `latitude`
+- `longitude`
+- `acceleration_magnitude`
+- `peak_acceleration`
+- `gyroscope_magnitude`
+- `event_type`
+- `confidence`
+- `source`
+- `severity_score`
+- `severity_level`
+- `verification_status`
+- `integrity_hash`
+- `digital_signature`
+- `created_at`
+
+### 9.2 `sensor_readings`
+
+Stores raw Android sensor readings.
+
+Important columns:
+
+- `reading_id`
+- `device_id`
+- `timestamp`
+- `latitude`
+- `longitude`
+- `gps_accuracy`
+- Acceleration axis values and magnitude
+- Peak acceleration
+- Gyroscope axis values and magnitude
+- Sensor units and measurement source
+- Sampling interval
+- Holding method
+- Activity context
+- `source_type`
+- `created_at`
+
+## 10. Security and Validation
+
+The backend implements the following security-related features:
+
+1. **Input validation:** Checks required fields, numeric values, coordinates, timestamps, event types, source values, and supported sensor units.
+2. **SHA-256:** Generates an integrity hash for submitted classified road report data.
+3. **RSA digital signatures:** Signs report data and verifies signatures.
+4. **Tamper detection:** Compares stored report integrity information during verification.
+5. **Environment configuration:** Uses environment variables for configuration and secret management.
+6. **Fernet utilities:** Provides encryption and decryption functions for sensitive data.
+
+**Security limitation:** Fernet encryption utilities are available, but the current SQLite report and sensor-reading tables are not encrypted at rest using Fernet.
+
+## 11. Error Handling
+
+The API returns HTTP error status codes when a request is invalid or cannot be processed.
+
+Common cases include:
+
+| HTTP status | Meaning |
 |---|---|
-| 200 | Successful request |
-| 201 | Resource created |
-| 400 | Invalid request data |
-| 404 | Resource not found |
-| 409 | Duplicate or conflicting request |
+| 200 | Successful retrieval or verification |
+| 201 | Resource successfully created |
+| 400 | Invalid JSON or input validation failure |
+| 404 | Requested resource not found |
 | 500 | Internal server error |
 
-## 9. Security Requirements
+Error responses may contain a message, error code, or list of invalid fields depending on the endpoint.
 
-Member 3 is responsible for implementing:
+## 12. Current Implementation Limitations
 
-1. SHA-256 hashing for data integrity.
-2. Fernet encryption for sensitive stored information where required.
-3. RSA digital signatures and verification.
-4. Input validation and sanitization.
-5. Secure handling of private keys and environment variables.
+- The Random Forest training dataset contains simulated sensor data.
+- The reported model accuracy of 98.33% applies to a held-out test split of that simulated dataset, not real-world road conditions.
+- Raw Android sensor readings are collected and stored separately; they are not automatically classified.
+- Android browser gyroscope readings use degrees/second, whereas the classified report and PDI pipeline expects rad/s.
+- PDI is a heuristic score and requires validation using real road-condition data.
+- DBSCAN groups reports by geographic proximity and cannot independently establish the physical identity of a pothole.
+- The application is currently intended for local development and demonstration, not unrestricted production deployment.
 
-Private keys and secret credentials must never be exposed to the frontend or committed to GitHub.
+## 13. Future API Improvements
 
-## 10. Integration Rules
-
-1. All members must use the endpoint names and field names defined in this document.
-2. Members must not independently rename shared fields or endpoints.
-3. Changes to the contract must be discussed with the team before implementation.
-4. Each member must test their module before creating a Pull Request.
-5. Changes must be pushed to individual feature branches.
-6. The team leader reviews and merges changes into `main`.
-7. Simulated data must be labelled clearly and must not be presented as real sensor observations.
-
-## 11. Final Integration Flow
-
-1. Member 2 collects sensor data and predicts road events.
-2. Member 3 validates, secures and stores reports.
-3. Member 4 groups reports using DBSCAN and calculates PDI.
-4. Member 1 displays reports, clusters, severity and analytics on the dashboard.
-
-**All four modules must follow this shared API contract to ensure successful integration.**
+- Add batch sensor-reading submission.
+- Integrate calibrated real-world sensor data with the ML pipeline.
+- Introduce authentication and role-based access control.
+- Add pagination and additional report filters.
+- Improve location-based duplicate report detection.
+- Validate and refine PDI using labelled road-condition datasets.
+- Add automated API tests and production-grade deployment configuration.
 
 ---
 
-**Document Status:** Initial Draft – To be reviewed and approved by all four team members.
+**Document maintenance:** Update this contract whenever an endpoint, request field, response structure, validation rule, or database schema changes. Verify actual implementation before documenting new functionality.
