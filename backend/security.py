@@ -62,13 +62,12 @@ def decrypt_data(encrypted_data):
 
 
 # --------------------------------------------------
-# 2. RSA PRIVATE AND PUBLIC KEY GENERATION
+# 2. RSA KEY GENERATION
 # --------------------------------------------------
 
 def generate_rsa_keys():
     KEY_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Generate 2048-bit RSA private key
     private_key = rsa.generate_private_key(
         public_exponent=65537,
         key_size=2048
@@ -76,22 +75,25 @@ def generate_rsa_keys():
 
     public_key = private_key.public_key()
 
-    # Save private key
     private_pem = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption()
     )
 
-    PRIVATE_KEY_PATH.write_bytes(private_pem)
-
-    # Save public key
     public_pem = public_key.public_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo
     )
 
+    PRIVATE_KEY_PATH.write_bytes(private_pem)
     PUBLIC_KEY_PATH.write_bytes(public_pem)
+
+    # Restrict private-key permissions where supported
+    try:
+        os.chmod(PRIVATE_KEY_PATH, 0o600)
+    except OSError:
+        pass
 
     return "RSA keys generated successfully!"
 
@@ -100,11 +102,16 @@ def generate_rsa_keys():
 # 3. LOAD RSA KEYS
 # --------------------------------------------------
 
+def ensure_rsa_keys():
+    KEY_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Generate a new pair if either key is missing.
+    if not PRIVATE_KEY_PATH.exists() or not PUBLIC_KEY_PATH.exists():
+        generate_rsa_keys()
+
+
 def load_private_key():
-    if not PRIVATE_KEY_PATH.exists():
-        raise FileNotFoundError(
-            "RSA private key not found. Generate keys first."
-        )
+    ensure_rsa_keys()
 
     return serialization.load_pem_private_key(
         PRIVATE_KEY_PATH.read_bytes(),
@@ -113,10 +120,7 @@ def load_private_key():
 
 
 def load_public_key():
-    if not PUBLIC_KEY_PATH.exists():
-        raise FileNotFoundError(
-            "RSA public key not found. Generate keys first."
-        )
+    ensure_rsa_keys()
 
     return serialization.load_pem_public_key(
         PUBLIC_KEY_PATH.read_bytes()
@@ -169,5 +173,5 @@ def verify_signature(data, signature_hex):
 
         return True
 
-    except (InvalidSignature, ValueError, TypeError):
+    except (InvalidSignature, ValueError, TypeError, OSError):
         return False
