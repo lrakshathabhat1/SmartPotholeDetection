@@ -37,3 +37,11 @@ htmlcov/
 
 # Generated temporary files
 *.log
+
+# Android sensor test data (may contain GPS coordinates)
+/data/raw/*.csv
+/data/processed/
+
+# Generated sensor analysis reports and graphs
+/reports/
+

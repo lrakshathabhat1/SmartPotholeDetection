@@ -1,36 +1,25 @@
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, Response
 from datetime import datetime
 import json
 import hashlib
 import math
 import hmac
+import csv
+import io
 
 from backend.database import get_db_connection
 from backend.security import sign_data, verify_signature
+from backend.clustering import cluster_pothole_reports
+from backend.pdi import calculate_pdi
 
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
 
 # --------------------------------------------------
-# 1. CREATE CANONICAL REPORT DATA
+# 1. COMMON HELPER FUNCTIONS
 # --------------------------------------------------
-
-def prepare_report_data(data):
-    return {
-        "device_id": data["device_id"].strip(),
-        "timestamp": data["timestamp"],
-        "latitude": float(data["latitude"]),
-        "longitude": float(data["longitude"]),
-        "event_type": data["event_type"],
-        "confidence": float(data["confidence"]),
-        "source": data["source"],
-        "acceleration_magnitude": data.get("acceleration_magnitude"),
-        "peak_acceleration": data.get("peak_acceleration"),
-        "gyroscope_magnitude": data.get("gyroscope_magnitude")
-    }
-
 
 def serialize_report_data(report_data):
     return json.dumps(
@@ -62,8 +51,55 @@ def calculate_report_hash(report):
     ).hexdigest()
 
 
+def build_report_query():
+    """Build a safely parameterized report query with filters."""
+
+    query = "SELECT * FROM road_reports WHERE 1=1"
+    parameters = []
+
+    event_type = request.args.get("event_type")
+
+    if event_type:
+        if event_type not in ["normal", "speed_breaker", "pothole"]:
+            return None, None, "Invalid event_type filter"
+
+        query += " AND event_type = ?"
+        parameters.append(event_type)
+
+    source = request.args.get("source")
+
+    if source:
+        if source not in ["live", "simulation"]:
+            return None, None, "Invalid source filter"
+
+        query += " AND source = ?"
+        parameters.append(source)
+
+    severity = request.args.get("severity")
+
+    if severity:
+        if severity not in ["low", "medium", "high"]:
+            return None, None, "Invalid severity filter"
+
+        query += " AND severity_level = ?"
+        parameters.append(severity)
+
+    return query, parameters, None
+
+
+def csv_safe_text(value):
+    """Protect text cells from spreadsheet formula injection."""
+
+    if isinstance(value, str) and value.startswith(
+        ("=", "+", "-", "@", "\t", "\r")
+    ):
+        return "'" + value
+
+    return value
+
+
 # --------------------------------------------------
-# 2. SUBMIT A NEW ROAD REPORT
+# 2. SUBMIT A NEW ROAD REPORT WITH PDI
 # --------------------------------------------------
 
 @api.route("/reports", methods=["POST"])
@@ -156,6 +192,9 @@ def create_report():
                 if not math.isfinite(value):
                     raise ValueError(f"{field} must be finite")
 
+                if value < 0:
+                    raise ValueError(f"{field} cannot be negative")
+
             sensor_values[field] = value
 
         report_data = {
@@ -168,6 +207,30 @@ def create_report():
             "source": source,
             **sensor_values
         }
+
+        # Calculate PDI only for pothole reports
+        # when all three sensor measurements are available.
+        pdi_result = None
+
+        if event_type == "pothole":
+            required_sensor_values = [
+                sensor_values["acceleration_magnitude"],
+                sensor_values["peak_acceleration"],
+                sensor_values["gyroscope_magnitude"]
+            ]
+
+            if all(value is not None for value in required_sensor_values):
+                pdi_result = calculate_pdi(
+                    acceleration_magnitude=sensor_values[
+                        "acceleration_magnitude"
+                    ],
+                    peak_acceleration=sensor_values[
+                        "peak_acceleration"
+                    ],
+                    gyroscope_magnitude=sensor_values[
+                        "gyroscope_magnitude"
+                    ]
+                )
 
         canonical_data = serialize_report_data(report_data)
 
@@ -188,6 +251,7 @@ def create_report():
     # Generate RSA digital signature
     try:
         digital_signature = sign_data(canonical_data)
+
     except (FileNotFoundError, RuntimeError, ValueError):
         return jsonify({
             "success": False,
@@ -212,10 +276,12 @@ def create_report():
                 event_type,
                 confidence,
                 source,
+                severity_score,
+                severity_level,
                 integrity_hash,
                 digital_signature
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             device_id.strip(),
             timestamp,
@@ -227,6 +293,8 @@ def create_report():
             event_type,
             confidence,
             source,
+            pdi_result["pdi"] if pdi_result else None,
+            pdi_result["severity"] if pdi_result else None,
             integrity_hash,
             digital_signature
         ))
@@ -244,58 +312,36 @@ def create_report():
             "report_id": report_id,
             "verification_status": "pending",
             "integrity_hash": integrity_hash,
-            "digital_signature_generated": True
+            "digital_signature_generated": True,
+            "pdi": pdi_result["pdi"] if pdi_result else None,
+            "severity": pdi_result["severity"] if pdi_result else None
         }
     }), 201
 
 
 # --------------------------------------------------
-# 3. GET ALL REPORTS WITH OPTIONAL FILTERS
+# 3. GET ALL REPORTS WITH FILTERS
 # --------------------------------------------------
 
 @api.route("/reports", methods=["GET"])
 def get_reports():
 
+    query, parameters, error = build_report_query()
+
+    if error:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": error
+            }
+        }), 400
+
+    query += " ORDER BY report_id DESC"
+
     connection = get_db_connection()
 
     try:
-        query = "SELECT * FROM road_reports WHERE 1=1"
-        parameters = []
-
-        event_type = request.args.get("event_type")
-
-        if event_type:
-            if event_type not in [
-                "normal", "speed_breaker", "pothole"
-            ]:
-                return jsonify({
-                    "success": False,
-                    "error": {
-                        "code": "VALIDATION_ERROR",
-                        "message": "Invalid event_type filter"
-                    }
-                }), 400
-
-            query += " AND event_type = ?"
-            parameters.append(event_type)
-
-        source = request.args.get("source")
-
-        if source:
-            if source not in ["live", "simulation"]:
-                return jsonify({
-                    "success": False,
-                    "error": {
-                        "code": "VALIDATION_ERROR",
-                        "message": "Invalid source filter"
-                    }
-                }), 400
-
-            query += " AND source = ?"
-            parameters.append(source)
-
-        query += " ORDER BY report_id DESC"
-
         rows = connection.execute(
             query, parameters
         ).fetchall()
@@ -380,7 +426,6 @@ def verify_report(report_id):
             )
         )
 
-        # Reconstruct the exact original data representation
         report_data = {
             "device_id": report["device_id"],
             "timestamp": report["timestamp"],
@@ -417,6 +462,678 @@ def verify_report(report_id):
                     "verified" if is_valid else "tampered"
                 )
             }
+        }), 200
+
+    finally:
+        connection.close()
+
+# --------------------------------------------------
+# 5A. REUSABLE REPORT INTEGRITY CHECK
+# --------------------------------------------------
+
+def verify_report_integrity(report_id):
+
+    connection = get_db_connection()
+
+    try:
+        report = connection.execute(
+            "SELECT * FROM road_reports WHERE report_id = ?",
+            (report_id,)
+        ).fetchone()
+
+        if report is None:
+            return False
+
+        stored_hash = report["integrity_hash"]
+        stored_signature = report["digital_signature"]
+
+        if not stored_hash or not stored_signature:
+            return False
+
+        calculated_hash = calculate_report_hash(report)
+
+        hash_valid = hmac.compare_digest(
+            stored_hash,
+            calculated_hash
+        )
+
+        report_data = {
+            "device_id": report["device_id"],
+            "timestamp": report["timestamp"],
+            "latitude": report["latitude"],
+            "longitude": report["longitude"],
+            "event_type": report["event_type"],
+            "confidence": report["confidence"],
+            "source": report["source"],
+            "acceleration_magnitude": report["acceleration_magnitude"],
+            "peak_acceleration": report["peak_acceleration"],
+            "gyroscope_magnitude": report["gyroscope_magnitude"]
+        }
+
+        canonical_data = serialize_report_data(report_data)
+
+        signature_valid = verify_signature(
+            canonical_data,
+            stored_signature
+        )
+
+        return hash_valid and signature_valid
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 5B. DATA INTEGRITY SUMMARY API
+# --------------------------------------------------
+
+@api.route("/integrity/summary", methods=["GET"])
+def integrity_summary():
+
+    connection = get_db_connection()
+
+    try:
+        reports = connection.execute("""
+            SELECT report_id, integrity_hash, digital_signature
+            FROM road_reports
+            ORDER BY report_id DESC
+        """).fetchall()
+
+        total = len(reports)
+        signed = 0
+        verified = 0
+        tampered = 0
+        pending = 0
+
+        for report in reports:
+
+            if not report["integrity_hash"] or not report["digital_signature"]:
+                pending += 1
+                continue
+
+            signed += 1
+
+            if verify_report_integrity(report["report_id"]):
+                verified += 1
+            else:
+                tampered += 1
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "total_reports": total,
+                "signed_reports": signed,
+                "verified_reports": verified,
+                "tampered_reports": tampered,
+                "pending_reports": pending
+            }
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 6. ANALYTICS SUMMARY
+# --------------------------------------------------
+
+@api.route("/analytics/summary", methods=["GET"])
+def analytics_summary():
+
+    connection = get_db_connection()
+
+    try:
+        total = connection.execute("""
+            SELECT COUNT(*) AS total
+            FROM road_reports
+        """).fetchone()["total"]
+
+        event_counts = connection.execute("""
+            SELECT event_type, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY event_type
+        """).fetchall()
+
+        source_counts = connection.execute("""
+            SELECT source, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY source
+        """).fetchall()
+
+        severity_counts = connection.execute("""
+            SELECT severity_level, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY severity_level
+        """).fetchall()
+
+        events = {
+            "normal": 0,
+            "speed_breaker": 0,
+            "pothole": 0
+        }
+
+        for row in event_counts:
+            events[row["event_type"]] = row["count"]
+
+        sources = {
+            "live": 0,
+            "simulation": 0
+        }
+
+        for row in source_counts:
+            sources[row["source"]] = row["count"]
+
+        severity = {
+            "low": 0,
+            "medium": 0,
+            "high": 0,
+            "unassigned": 0
+        }
+
+        for row in severity_counts:
+            level = row["severity_level"]
+
+            if level is None:
+                severity["unassigned"] = row["count"]
+            elif level in severity:
+                severity[level] = row["count"]
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "total_reports": total,
+                "event_counts": events,
+                "source_counts": sources,
+                "severity_counts": severity,
+                "pdi_assigned_reports": (
+                    total - severity["unassigned"]
+                )
+            }
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 7. SEVERITY DISTRIBUTION
+# --------------------------------------------------
+
+@api.route("/analytics/severity", methods=["GET"])
+def severity_analytics():
+
+    connection = get_db_connection()
+
+    try:
+        rows = connection.execute("""
+            SELECT severity_level, COUNT(*) AS count
+            FROM road_reports
+            GROUP BY severity_level
+        """).fetchall()
+
+        distribution = {
+            "low": 0,
+            "medium": 0,
+            "high": 0,
+            "unassigned": 0
+        }
+
+        for row in rows:
+            level = row["severity_level"]
+
+            if level is None:
+                distribution["unassigned"] = row["count"]
+            elif level in distribution:
+                distribution[level] = row["count"]
+
+        total = sum(distribution.values())
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "total_reports": total,
+                "severity_distribution": distribution
+            }
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 8. EXPORT REPORTS AS CSV
+# --------------------------------------------------
+
+@api.route("/reports/export", methods=["GET"])
+def export_reports():
+
+    query, parameters, error = build_report_query()
+
+    if error:
+        return jsonify({
+            "success": False,
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": error
+            }
+        }), 400
+
+    query += " ORDER BY report_id DESC"
+
+    connection = get_db_connection()
+
+    try:
+        rows = connection.execute(
+            query, parameters
+        ).fetchall()
+
+        output = io.StringIO()
+
+        columns = [
+            "report_id",
+            "device_id",
+            "timestamp",
+            "latitude",
+            "longitude",
+            "acceleration_magnitude",
+            "peak_acceleration",
+            "gyroscope_magnitude",
+            "event_type",
+            "confidence",
+            "source",
+            "severity_score",
+            "severity_level",
+            "verification_status",
+            "integrity_hash"
+        ]
+
+        writer = csv.DictWriter(
+            output,
+            fieldnames=columns,
+            extrasaction="ignore"
+        )
+
+        writer.writeheader()
+
+        for row in rows:
+            report = dict(row)
+
+            for field in [
+                "device_id",
+                "timestamp",
+                "event_type",
+                "source",
+                "severity_level",
+                "verification_status",
+                "integrity_hash"
+            ]:
+                report[field] = csv_safe_text(report.get(field))
+
+            writer.writerow(report)
+
+        csv_content = "\ufeff" + output.getvalue()
+
+        return Response(
+            csv_content,
+            mimetype="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition":
+                    "attachment; filename=roadwatch_reports.csv"
+            }
+        )
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 9. DBSCAN CLUSTERING
+# --------------------------------------------------
+
+@api.route("/clusters", methods=["GET"])
+def get_clusters():
+
+    connection = get_db_connection()
+
+    try:
+        reports = connection.execute("""
+            SELECT
+                report_id,
+                device_id,
+                timestamp,
+                latitude,
+                longitude,
+                event_type,
+                confidence,
+                source
+            FROM road_reports
+            WHERE event_type = 'pothole'
+            ORDER BY report_id ASC
+        """).fetchall()
+
+        result = cluster_pothole_reports(
+            reports,
+            eps_meters=50,
+            min_samples=2
+        )
+
+        return jsonify({
+            "success": True,
+            "data": result
+        }), 200
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 9. ANDROID SENSOR READING APIs
+# --------------------------------------------------
+
+@api.route("/sensor-readings", methods=["POST"])
+def submit_sensor_reading():
+    """Validate and store one raw Android sensor reading."""
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "message": "A valid JSON object is required"
+        }), 400
+
+    required_fields = [
+        "device_id",
+        "timestamp",
+        "acceleration_unit",
+        "gyroscope_unit"
+    ]
+
+    missing_fields = [
+        field for field in required_fields
+        if field not in data or data[field] in (None, "")
+    ]
+
+    if missing_fields:
+        return jsonify({
+            "success": False,
+            "message": "Missing required fields",
+            "fields": missing_fields
+        }), 400
+
+    device_id = data["device_id"]
+
+    if not isinstance(device_id, str) or not device_id.strip():
+        return jsonify({
+            "success": False,
+            "message": "device_id must be a non-empty string"
+        }), 400
+
+    if len(device_id) > 100:
+        return jsonify({
+            "success": False,
+            "message": "device_id is too long"
+        }), 400
+
+    timestamp = data["timestamp"]
+
+    if not isinstance(timestamp, str):
+        return jsonify({
+            "success": False,
+            "message": "timestamp must be an ISO 8601 string"
+        }), 400
+
+    try:
+        datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "message": "Invalid timestamp"
+        }), 400
+
+    if data["acceleration_unit"] != "m/s^2":
+        return jsonify({
+            "success": False,
+            "message": "Unsupported acceleration unit"
+        }), 400
+
+    if data["gyroscope_unit"] != "degrees/second":
+        return jsonify({
+            "success": False,
+            "message": "Unsupported gyroscope unit"
+        }), 400
+
+    numeric_fields = [
+        "latitude",
+        "longitude",
+        "gps_accuracy",
+        "acceleration_x",
+        "acceleration_y",
+        "acceleration_z",
+        "acceleration_magnitude",
+        "peak_acceleration",
+        "gyroscope_alpha",
+        "gyroscope_beta",
+        "gyroscope_gamma",
+        "gyroscope_magnitude",
+        "sampling_interval_ms"
+    ]
+
+    numeric_values = {}
+
+    for field in numeric_fields:
+        value = data.get(field)
+
+        if value is None or value == "":
+            numeric_values[field] = None
+            continue
+
+        if isinstance(value, bool):
+            return jsonify({
+                "success": False,
+                "message": f"{field} must be numeric"
+            }), 400
+
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "message": f"{field} must be numeric"
+            }), 400
+
+        if not math.isfinite(number):
+            return jsonify({
+                "success": False,
+                "message": f"{field} must be finite"
+            }), 400
+
+        numeric_values[field] = number
+
+    latitude = numeric_values["latitude"]
+    longitude = numeric_values["longitude"]
+
+    if latitude is not None and not -90 <= latitude <= 90:
+        return jsonify({
+            "success": False,
+            "message": "Invalid latitude"
+        }), 400
+
+    if longitude is not None and not -180 <= longitude <= 180:
+        return jsonify({
+            "success": False,
+            "message": "Invalid longitude"
+        }), 400
+
+    for field in [
+        "gps_accuracy",
+        "acceleration_magnitude",
+        "peak_acceleration",
+        "gyroscope_magnitude"
+    ]:
+        value = numeric_values[field]
+
+        if value is not None and value < 0:
+            return jsonify({
+                "success": False,
+                "message": f"{field} cannot be negative"
+            }), 400
+
+    interval = numeric_values["sampling_interval_ms"]
+
+    if interval is not None:
+        if interval <= 0 or not interval.is_integer():
+            return jsonify({
+                "success": False,
+                "message": "sampling_interval_ms must be a positive integer"
+            }), 400
+
+    allowed_acceleration_sources = [
+        "acceleration_excluding_gravity",
+        "acceleration_including_gravity",
+        "unavailable"
+    ]
+
+    acceleration_source = data.get("acceleration_source")
+
+    if (
+        acceleration_source is not None
+        and acceleration_source not in allowed_acceleration_sources
+    ):
+        return jsonify({
+            "success": False,
+            "message": "Invalid acceleration_source"
+        }), 400
+
+    allowed_holding_methods = [
+        "handheld",
+        "pocket",
+        "secure_vehicle_mount",
+        "other"
+    ]
+
+    holding_method = data.get("holding_method")
+
+    if (
+        holding_method is not None
+        and holding_method not in allowed_holding_methods
+    ):
+        return jsonify({
+            "success": False,
+            "message": "Invalid holding_method"
+        }), 400
+
+    allowed_activities = [
+        "stationary",
+        "walking",
+        "vehicle",
+        "mixed",
+        "unknown"
+    ]
+
+    activity_context = data.get("activity_context")
+
+    if (
+        activity_context is not None
+        and activity_context not in allowed_activities
+    ):
+        return jsonify({
+            "success": False,
+            "message": "Invalid activity_context"
+        }), 400
+
+    try:
+        connection = get_db_connection()
+
+        cursor = connection.execute("""
+            INSERT INTO sensor_readings (
+                device_id,
+                timestamp,
+                latitude,
+                longitude,
+                gps_accuracy,
+                acceleration_x,
+                acceleration_y,
+                acceleration_z,
+                acceleration_magnitude,
+                peak_acceleration,
+                gyroscope_alpha,
+                gyroscope_beta,
+                gyroscope_gamma,
+                gyroscope_magnitude,
+                acceleration_source,
+                acceleration_unit,
+                gyroscope_unit,
+                sampling_interval_ms,
+                holding_method,
+                activity_context,
+                source_type
+            )
+            VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            )
+        """, (
+            device_id.strip(),
+            timestamp,
+            latitude,
+            longitude,
+            numeric_values["gps_accuracy"],
+            numeric_values["acceleration_x"],
+            numeric_values["acceleration_y"],
+            numeric_values["acceleration_z"],
+            numeric_values["acceleration_magnitude"],
+            numeric_values["peak_acceleration"],
+            numeric_values["gyroscope_alpha"],
+            numeric_values["gyroscope_beta"],
+            numeric_values["gyroscope_gamma"],
+            numeric_values["gyroscope_magnitude"],
+            acceleration_source,
+            data["acceleration_unit"],
+            data["gyroscope_unit"],
+            int(interval) if interval is not None else None,
+            holding_method,
+            activity_context,
+            "real_android_sensor_test"
+        ))
+
+        reading_id = cursor.lastrowid
+        connection.commit()
+        connection.close()
+
+        return jsonify({
+            "success": True,
+            "message": "Sensor reading stored successfully",
+            "reading_id": reading_id
+        }), 201
+
+    except Exception:
+        return jsonify({
+            "success": False,
+            "message": "Could not store sensor reading"
+        }), 500
+
+
+@api.route("/sensor-readings", methods=["GET"])
+def get_sensor_readings():
+    """Retrieve stored Android sensor readings."""
+
+    connection = get_db_connection()
+
+    try:
+        rows = connection.execute("""
+            SELECT *
+            FROM sensor_readings
+            ORDER BY reading_id DESC
+            LIMIT 500
+        """).fetchall()
+
+        readings = [dict(row) for row in rows]
+
+        return jsonify({
+            "success": True,
+            "count": len(readings),
+            "data": readings
         }), 200
 
     finally:
