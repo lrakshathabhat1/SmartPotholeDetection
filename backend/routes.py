@@ -467,6 +467,111 @@ def verify_report(report_id):
     finally:
         connection.close()
 
+# --------------------------------------------------
+# 5A. REUSABLE REPORT INTEGRITY CHECK
+# --------------------------------------------------
+
+def verify_report_integrity(report_id):
+
+    connection = get_db_connection()
+
+    try:
+        report = connection.execute(
+            "SELECT * FROM road_reports WHERE report_id = ?",
+            (report_id,)
+        ).fetchone()
+
+        if report is None:
+            return False
+
+        stored_hash = report["integrity_hash"]
+        stored_signature = report["digital_signature"]
+
+        if not stored_hash or not stored_signature:
+            return False
+
+        calculated_hash = calculate_report_hash(report)
+
+        hash_valid = hmac.compare_digest(
+            stored_hash,
+            calculated_hash
+        )
+
+        report_data = {
+            "device_id": report["device_id"],
+            "timestamp": report["timestamp"],
+            "latitude": report["latitude"],
+            "longitude": report["longitude"],
+            "event_type": report["event_type"],
+            "confidence": report["confidence"],
+            "source": report["source"],
+            "acceleration_magnitude": report["acceleration_magnitude"],
+            "peak_acceleration": report["peak_acceleration"],
+            "gyroscope_magnitude": report["gyroscope_magnitude"]
+        }
+
+        canonical_data = serialize_report_data(report_data)
+
+        signature_valid = verify_signature(
+            canonical_data,
+            stored_signature
+        )
+
+        return hash_valid and signature_valid
+
+    finally:
+        connection.close()
+
+
+# --------------------------------------------------
+# 5B. DATA INTEGRITY SUMMARY API
+# --------------------------------------------------
+
+@api.route("/integrity/summary", methods=["GET"])
+def integrity_summary():
+
+    connection = get_db_connection()
+
+    try:
+        reports = connection.execute("""
+            SELECT report_id, integrity_hash, digital_signature
+            FROM road_reports
+            ORDER BY report_id DESC
+        """).fetchall()
+
+        total = len(reports)
+        signed = 0
+        verified = 0
+        tampered = 0
+        pending = 0
+
+        for report in reports:
+
+            if not report["integrity_hash"] or not report["digital_signature"]:
+                pending += 1
+                continue
+
+            signed += 1
+
+            if verify_report_integrity(report["report_id"]):
+                verified += 1
+            else:
+                tampered += 1
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "total_reports": total,
+                "signed_reports": signed,
+                "verified_reports": verified,
+                "tampered_reports": tampered,
+                "pending_reports": pending
+            }
+        }), 200
+
+    finally:
+        connection.close()
+
 
 # --------------------------------------------------
 # 6. ANALYTICS SUMMARY

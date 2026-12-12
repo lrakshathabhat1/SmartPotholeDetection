@@ -588,3 +588,78 @@ tbody tr:hover {
     color: #B83E3A;
     background: #FCEAE9;
 }
+
+
+/* =========================================
+   13. FIXED SIDEBAR AND PAGE NAVIGATION
+========================================= */
+
+/* Keep the sidebar fixed on the left */
+.app-container {
+    display: block;
+    min-height: 100vh;
+}
+
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 250px;
+    height: 100vh;
+    min-height: 100vh;
+    overflow-y: auto;
+    z-index: 1000;
+}
+
+/* Main content gets its own scrolling area */
+.main-content {
+    margin-left: 250px;
+    height: 100vh;
+    overflow-y: auto;
+    min-width: 0;
+}
+
+/* Show only the selected dashboard section */
+.dashboard-section {
+    display: none;
+    margin-bottom: 0;
+}
+
+.dashboard-section.active {
+    display: block;
+}
+
+/* Keep the selected menu item highlighted */
+.nav-link.active {
+    background: var(--green-light);
+    color: var(--green-dark);
+    font-weight: 600;
+}
+
+/* Mobile layout */
+@media (max-width: 750px) {
+    .app-container {
+        display: block;
+    }
+
+    .sidebar {
+        position: sticky;
+        top: 0;
+        left: auto;
+        bottom: auto;
+        width: 100%;
+        height: auto;
+        min-height: auto;
+        overflow: visible;
+        z-index: 1000;
+    }
+
+    .main-content {
+        margin-left: 0;
+        height: auto;
+        min-height: calc(100vh - 100px);
+        overflow: visible;
+        padding: 20px 15px;
+    }
+}

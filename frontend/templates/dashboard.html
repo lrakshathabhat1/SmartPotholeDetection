@@ -35,10 +35,7 @@
         <div class="nav-section">
             <p class="nav-heading">MAIN MENU</p>
 
-            <a href="#overview" class="nav-link active">
-                <i data-lucide="layout-dashboard"></i>
-                <span>Overview</span>
-            </a>
+            
 
             <a href="#monitoring-map" class="nav-link">
                 <i data-lucide="map"></i>
@@ -158,11 +155,10 @@
                 </article>
 
             </div>
-        </section>
 
-        <!-- Map -->
-        <section class="dashboard-section" id="monitoring-map">
 
+
+            <!-- Road Monitoring Map -->
             <div class="section-heading">
                 <div>
                     <h2>Road Monitoring Map</h2>
@@ -188,6 +184,7 @@
             </div>
 
         </section>
+
 
         <!-- Recent Reports -->
         <section class="dashboard-section" id="reports">
@@ -366,21 +363,74 @@
 
         </section>
 
-        <!-- Data Integrity -->
-        <section class="dashboard-section" id="integrity">
+        
+            <!-- Data Integrity -->
+            <section class="dashboard-section" id="integrity">
 
-            <div class="section-heading">
-                <div>
-                    <h2>Data Integrity</h2>
-                    <p>Report verification and security status.</p>
+                <div class="section-heading">
+                    <div>
+                        <h2>Data Integrity</h2>
+                        <p>SHA-256 hash and RSA digital signature verification status.</p>
+                    </div>
+
+                    <button class="secondary-button" id="refreshIntegrity">
+                        <i data-lucide="refresh-cw"></i>
+                        Refresh Verification
+                    </button>
                 </div>
-            </div>
 
-            <div class="content-card" id="integrityContent">
-                Verification information will appear here.
-            </div>
+                <div class="stats-grid">
 
-        </section>
+                    <div class="stat-card">
+                        <div class="stat-info">
+                            <p>Total Reports</p>
+                            <h3 id="integrityTotal">—</h3>
+                        </div>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-info">
+                            <p>Signed Reports</p>
+                            <h3 id="integritySigned">—</h3>
+                        </div>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-info">
+                            <p>Verified Reports</p>
+                            <h3 id="integrityVerified">—</h3>
+                        </div>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-info">
+                            <p>Tampered Reports</p>
+                            <h3 id="integrityTampered">—</h3>
+                        </div>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-info">
+                            <p>Pending Reports</p>
+                            <h3 id="integrityPending">—</h3>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="content-card" id="integrityContent">
+                    <p id="integrityStatus">
+                        Loading verification information...
+                    </p>
+                </div>
+
+                <p class="section-note">
+                    Each signed report is independently checked using its SHA-256
+                    integrity hash and RSA digital signature.
+                </p>
+
+            </section>
+
 
         <!-- Export Reports -->
         <section class="dashboard-section" id="export">

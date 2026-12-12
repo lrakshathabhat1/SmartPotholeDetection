@@ -1000,7 +1000,109 @@ function setupButtons() {
 
 
 /* =========================================
-   17. ANDROID SENSOR DATA
+   17. DATA INTEGRITY SUMMARY
+========================================= */
+
+async function loadIntegritySummary() {
+
+    const status =
+        document.getElementById("integrityStatus");
+
+    const fields = {
+        total: document.getElementById("integrityTotal"),
+        signed: document.getElementById("integritySigned"),
+        verified: document.getElementById("integrityVerified"),
+        tampered: document.getElementById("integrityTampered"),
+        pending: document.getElementById("integrityPending")
+    };
+
+    try {
+
+        if (status) {
+            status.textContent = "Checking report integrity...";
+        }
+
+        const result =
+            await fetchAPI("/api/integrity/summary");
+
+        const data = result.data;
+
+        if (!data) {
+            throw new Error("Invalid integrity summary response.");
+        }
+
+        fields.total.textContent = data.total_reports ?? 0;
+        fields.signed.textContent = data.signed_reports ?? 0;
+        fields.verified.textContent = data.verified_reports ?? 0;
+        fields.tampered.textContent = data.tampered_reports ?? 0;
+        fields.pending.textContent = data.pending_reports ?? 0;
+
+        if (status) {
+
+            if (data.tampered_reports > 0) {
+
+                status.textContent =
+                    `WARNING: ${data.tampered_reports} report(s) failed integrity verification.`;
+
+            } else if (data.pending_reports > 0) {
+
+                status.textContent =
+                    `Integrity check completed. ${data.verified_reports} report(s) verified successfully. ${data.pending_reports} report(s) are pending verification.`;
+
+            } else {
+
+                status.textContent =
+                    `Integrity check completed. All ${data.verified_reports} signed report(s) passed verification.`;
+            }
+        }
+
+        console.log("Data integrity summary:", data);
+
+    } catch (error) {
+
+        console.error("Integrity summary loading error:", error);
+
+        Object.values(fields).forEach(field => {
+
+            if (field) {
+                field.textContent = "—";
+            }
+        });
+
+        if (status) {
+            status.textContent =
+                "Unable to load integrity information. Please try refreshing.";
+        }
+    }
+}
+
+
+/* =========================================
+   18. DATA INTEGRITY REFRESH BUTTON
+========================================= */
+
+function setupIntegrityRefresh() {
+
+    const refreshButton =
+        document.getElementById("refreshIntegrity");
+
+    if (!refreshButton) return;
+
+    refreshButton.addEventListener("click", async function () {
+
+        refreshButton.disabled = true;
+
+        try {
+            await loadIntegritySummary();
+        } finally {
+            refreshButton.disabled = false;
+        }
+    });
+}
+
+
+/* =========================================
+   19. ANDROID SENSOR DATA
 ========================================= */
 
 async function loadSensorReadings() {
@@ -1026,7 +1128,6 @@ async function loadSensorReadings() {
             ? result.data
             : [];
 
-        // Calculate sensor statistics.
         const total = readings.length;
 
         const validAcceleration = readings.filter(
@@ -1049,7 +1150,6 @@ async function loadSensorReadings() {
                 reading.longitude !== undefined
         ).length;
 
-        // Update summary cards.
         document.getElementById("sensorTotal").textContent = total;
 
         document.getElementById("sensorAcceleration").textContent =
@@ -1082,7 +1182,6 @@ async function loadSensorReadings() {
             return;
         }
 
-        // Format numerical values safely.
         function formatValue(value, decimals = 3) {
 
             if (
@@ -1100,7 +1199,6 @@ async function loadSensorReadings() {
                 : "—";
         }
 
-        // Display latest 20 readings.
         readings.slice(0, 20).forEach(reading => {
 
             const row = document.createElement("tr");
@@ -1184,7 +1282,7 @@ async function loadSensorReadings() {
 
 
 /* =========================================
-   18. SENSOR REFRESH BUTTON
+   20. SENSOR REFRESH BUTTON
 ========================================= */
 
 function setupSensorRefresh() {
@@ -1208,7 +1306,7 @@ function setupSensorRefresh() {
 
 
 /* =========================================
-   19. START DASHBOARD
+   21. START DASHBOARD
 ========================================= */
 
 document.addEventListener("DOMContentLoaded", async function () {
@@ -1221,7 +1319,12 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     setupSensorRefresh();
 
+    setupIntegrityRefresh();
+
     await loadDashboardData();
+
+    // Load report integrity information.
+    await loadIntegritySummary();
 
     // Sensor data loads independently from report data.
     await loadSensorReadings();
@@ -1231,4 +1334,106 @@ document.addEventListener("DOMContentLoaded", async function () {
             ? "RoadWatch is displaying fallback demo data."
             : "RoadWatch dashboard initialized with backend and DBSCAN data."
     );
+});
+
+
+/* =========================================
+   17. SIDEBAR PAGE NAVIGATION
+========================================= */
+
+
+function showDashboardSection(sectionId) {
+
+    // Remember which sidebar item was clicked.
+    const requestedSectionId = sectionId;
+
+    // The map is now displayed inside the Overview section.
+    if (sectionId === "monitoring-map") {
+        sectionId = "overview";
+    }
+
+    const sections = document.querySelectorAll(".dashboard-section");
+    const navLinks = document.querySelectorAll(".nav-link");
+
+    const selectedSection = document.getElementById(sectionId);
+
+    // Fall back to Overview if the requested section doesn't exist.
+    if (!selectedSection) {
+        sectionId = "overview";
+    }
+
+    // Hide all sections and show only the selected one.
+    sections.forEach(section => {
+        section.classList.toggle("active", section.id === sectionId);
+    });
+
+    // Highlight the sidebar item that was clicked.
+    navLinks.forEach(link => {
+        const linkSection = link.getAttribute("href").substring(1);
+
+        link.classList.toggle(
+            "active",
+            linkSection === requestedSectionId
+        );
+    });
+
+    // Start the main content at the top.
+    const mainContent = document.querySelector(".main-content");
+
+    if (mainContent) {
+        mainContent.scrollTop = 0;
+    }
+
+    // Refresh map dimensions when Overview becomes visible.
+    if (sectionId === "overview") {
+        setTimeout(() => {
+            if (typeof map !== "undefined" && map) {
+                map.invalidateSize();
+            }
+        }, 150);
+    }
+
+    // Refresh responsive charts and layout.
+    window.dispatchEvent(new Event("resize"));
+}
+
+
+function setupSidebarNavigation() {
+
+    const navLinks = document.querySelectorAll(".nav-link");
+
+    navLinks.forEach(link => {
+
+        link.addEventListener("click", function (event) {
+
+            event.preventDefault();
+
+            const sectionId = this.getAttribute("href").substring(1);
+
+            showDashboardSection(sectionId);
+
+            // Update the browser URL without reloading the page.
+            history.pushState(null, "", "#" + sectionId);
+        });
+    });
+
+    // Support browser back and forward buttons.
+    window.addEventListener("popstate", function () {
+
+        const sectionId = window.location.hash.substring(1) || "overview";
+
+        showDashboardSection(sectionId);
+    });
+
+    // Open the requested section when the dashboard first loads.
+    const initialSection = window.location.hash.substring(1) || "monitoring-map";
+
+    showDashboardSection(initialSection);
+}
+
+// Set up navigation after the HTML has loaded.
+document.addEventListener("DOMContentLoaded", function () {
+
+    setupSidebarNavigation();
+
 });
