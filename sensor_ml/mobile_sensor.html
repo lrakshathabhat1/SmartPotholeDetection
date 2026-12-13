@@ -207,6 +207,43 @@
         </p>
     </div>
 
+
+    <div class="card">
+        <h3>ML Event Demonstration</h3>
+
+        <p class="small">
+            Run a synthetic demonstration using the trained
+            Random Forest model. These values are simulated
+            and are not readings collected from your phone.
+        </p>
+
+        <label for="demoType">Select demonstration event</label>
+
+        <select id="demoType">
+            <option value="normal">Normal Road</option>
+            <option value="speed_breaker">Speed Breaker</option>
+            <option value="pothole" selected>Pothole</option>
+        </select>
+
+        <button id="mlDemoButton" onclick="runMLDemo()">
+            Run ML Demonstration
+        </button>
+
+        <p id="mlDemoStatus" class="small">
+            Start monitoring and wait for GPS coordinates before
+            creating a demonstration report.
+        </p>
+
+        <div id="mlDemoResult" style="display: none;">
+            <p>Predicted Event: <strong id="mlPrediction">-</strong></p>
+            <p>Confidence: <strong id="mlConfidence">-</strong></p>
+            <p>Report ID: <strong id="mlReportId">-</strong></p>
+            <p>PDI: <strong id="mlPDI">-</strong></p>
+            <p>Severity: <strong id="mlSeverity">-</strong></p>
+        </div>
+    </div>
+
+
     <div class="card">
         <h3>Important</h3>
 
@@ -779,6 +816,95 @@
 
         showStatus("Sensor CSV downloaded successfully.");
     }
+
+
+    async function runMLDemo() {
+
+        const button = document.getElementById("mlDemoButton");
+        const status = document.getElementById("mlDemoStatus");
+        const resultBox = document.getElementById("mlDemoResult");
+
+        if (monitoring === false || latestGPS.latitude === "" ||
+            latestGPS.longitude === "") {
+
+            status.textContent =
+                "Start monitoring and wait until GPS coordinates are available.";
+
+            return;
+        }
+
+        button.disabled = true;
+        resultBox.style.display = "none";
+
+        status.textContent = "Running ML demonstration...";
+
+        try {
+
+            const response = await fetch("/api/mobile-demo/analyze", {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    demo_type: document.getElementById("demoType").value,
+                    latitude: latestGPS.latitude,
+                    longitude: latestGPS.longitude
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || "ML demonstration failed.");
+            }
+
+            document.getElementById("mlPrediction").textContent =
+                data.prediction.event_type;
+
+            document.getElementById("mlConfidence").textContent =
+                (data.prediction.confidence * 100).toFixed(2) + "%";
+
+            if (data.report_created) {
+
+                document.getElementById("mlReportId").textContent =
+                    data.report.report_id;
+
+                document.getElementById("mlPDI").textContent =
+                    data.report.pdi ?? "Not available";
+
+                document.getElementById("mlSeverity").textContent =
+                    data.report.severity ?? "Not assigned";
+
+                status.textContent =
+                    "Demonstration successful! Simulation report saved to server.";
+
+            } else {
+
+                document.getElementById("mlReportId").textContent =
+                    "Not created";
+
+                document.getElementById("mlPDI").textContent = "-";
+                document.getElementById("mlSeverity").textContent = "-";
+
+                status.textContent =
+                    "Normal event predicted. No report was created.";
+            }
+
+            resultBox.style.display = "block";
+
+        } catch (error) {
+
+            status.textContent =
+                "Error: " + error.message;
+
+        } finally {
+
+            button.disabled = false;
+        }
+    }
+
 
 </script>
 

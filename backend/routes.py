@@ -1,6 +1,6 @@
 
-from flask import Blueprint, request, jsonify, Response
-from datetime import datetime
+from flask import Blueprint, request, jsonify, Response, current_app
+from datetime import datetime, timezone
 import json
 import hashlib
 import math
@@ -316,6 +316,119 @@ def create_report():
             "pdi": pdi_result["pdi"] if pdi_result else None,
             "severity": pdi_result["severity"] if pdi_result else None
         }
+    }), 201
+
+
+
+@api.route("/mobile-demo/analyze", methods=["POST"])
+def analyze_mobile_demo():
+    """Run a clearly labelled synthetic ML demonstration."""
+
+    from sensor_ml.predict_event import predict_event
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "message": "A valid JSON object is required"
+        }), 400
+
+    # These are synthetic demonstration values.
+    # They are not measurements from the user's phone.
+    demo_readings = {
+        "normal": {
+            "acceleration": 10.0,
+            "peak_acceleration": 11.0,
+            "gyroscope": 0.3
+        },
+        "speed_breaker": {
+            "acceleration": 13.0,
+            "peak_acceleration": 15.0,
+            "gyroscope": 0.8
+        },
+        "pothole": {
+            "acceleration": 17.0,
+            "peak_acceleration": 21.0,
+            "gyroscope": 1.5
+        }
+    }
+
+    demo_type = data.get("demo_type", "pothole")
+
+    if demo_type not in demo_readings:
+        return jsonify({
+            "success": False,
+            "message": "Invalid demonstration type"
+        }), 400
+
+    reading = demo_readings[demo_type]
+
+    try:
+        prediction = predict_event(
+            acceleration=reading["acceleration"],
+            peak_acceleration=reading["peak_acceleration"],
+            gyroscope=reading["gyroscope"]
+        )
+
+    except (FileNotFoundError, ValueError, RuntimeError) as error:
+        return jsonify({
+            "success": False,
+            "message": f"ML prediction failed: {str(error)}"
+        }), 500
+
+    if prediction["event_type"] == "normal":
+        return jsonify({
+            "success": True,
+            "message": "The model classified this demonstration as normal. No road report was created.",
+            "prediction": prediction,
+            "report_created": False,
+            "source": "simulation"
+        }), 200
+
+    latitude = data.get("latitude")
+    longitude = data.get("longitude")
+
+    if latitude is None or longitude is None:
+        return jsonify({
+            "success": False,
+            "message": "GPS coordinates are required to create a demonstration report."
+        }), 400
+
+    report_payload = {
+        "device_id": "ROADWATCH-MOBILE-DEMO",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "latitude": latitude,
+        "longitude": longitude,
+        "acceleration_magnitude": reading["acceleration"],
+        "peak_acceleration": reading["peak_acceleration"],
+        "gyroscope_magnitude": reading["gyroscope"],
+        "event_type": prediction["event_type"],
+        "confidence": prediction["confidence"],
+        "source": "simulation"
+    }
+
+        # Reuse the existing report creation logic.
+    # This also performs validation, PDI, hashing and signing.
+    with current_app.test_request_context(
+        "/api/reports",
+        method="POST",
+        json=report_payload
+    ):
+        response, status_code = create_report()
+
+    if status_code != 201:
+        return response, status_code
+
+    report_result = response.get_json()
+
+    return jsonify({
+        "success": True,
+        "message": "Synthetic ML demonstration completed and report created.",
+        "source": "simulation",
+        "prediction": prediction,
+        "report_created": True,
+        "report": report_result["data"]
     }), 201
 
 
