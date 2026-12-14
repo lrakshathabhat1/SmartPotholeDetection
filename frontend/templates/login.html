@@ -1,0 +1,70 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoadWatch | Employee Login</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+</head>
+<body>
+
+<main class="auth-page">
+
+    <a href="/" class="brand">
+        <span class="brand-icon">R</span>
+        RoadWatch
+    </a>
+
+    <section class="auth-card">
+
+        <a href="/" class="back-link">← Back to home</a>
+
+        <div class="auth-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 21h18"/>
+                <path d="M5 21V7l7-4 7 4v14"/>
+                <path d="M9 21v-6h6v6"/>
+                <path d="M9 9h.01M15 9h.01"/>
+            </svg>
+        </div>
+
+        <p class="eyebrow">MUNICIPAL ACCESS</p>
+        <h1>Welcome back</h1>
+        <p class="subtitle">Sign in to access the RoadWatch monitoring dashboard.</p>
+
+        <form id="loginForm">
+
+            <label for="email">Employee email</label>
+            <input type="email" id="email" placeholder="Enter your registered email"
+                   autocomplete="username" required>
+
+            <label for="password">Password</label>
+            <input type="password" id="password" placeholder="Enter your password"
+                   autocomplete="current-password" required>
+
+            <div class="forgot-row">
+                <a href="/forgot-password">Forgot password?</a>
+            </div>
+
+            <button type="submit" id="loginButton">Sign in</button>
+
+            <p id="loginMessage" class="message" role="status"></p>
+
+        </form>
+
+        <div class="security-note">
+            <span>🔒</span>
+            Restricted access for authorised municipal employees.
+        </div>
+
+    </section>
+
+    <footer>RoadWatch · Secure Municipal Monitoring</footer>
+
+</main>
+
+<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+</body>
+</html>

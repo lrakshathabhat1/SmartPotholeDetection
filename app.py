@@ -7,6 +7,7 @@ from flask_cors import CORS
 from config import Config
 from backend.database import initialize_database
 from backend.routes import api
+from backend.auth import auth
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -19,16 +20,24 @@ app = Flask(
 
 app.config.from_object(Config)
 
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=False,
+    PERMANENT_SESSION_LIFETIME=60 * 60 * 8
+)
+
 CORS(app)
 
 app.register_blueprint(api)
+app.register_blueprint(auth)
 
 initialize_database()
 
 
 @app.route("/")
-def dashboard():
-    return render_template("dashboard.html")
+def welcome():
+    return render_template("welcome.html")
 
 
 @app.route("/mobile")
@@ -37,6 +46,34 @@ def mobile_sensor():
         BASE_DIR / "sensor_ml",
         "mobile_sensor.html"
     )
+
+
+@app.route("/login")
+def login_page():
+    return render_template("login.html")
+
+
+@app.route("/forgot-password")
+def forgot_password_page():
+    return render_template("forgot_password.html")
+
+
+@app.route("/reset-password/<token>")
+def reset_password_page(token):
+    return render_template(
+        "reset_password.html",
+        token=token
+    )
+
+
+@app.route("/dashboard")
+def dashboard():
+    from flask import redirect, session, url_for
+
+    if not session.get("employee_id"):
+        return redirect(url_for("login_page"))
+
+    return render_template("dashboard.html")
 
 
 @app.route("/api/health")
