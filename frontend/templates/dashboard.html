@@ -42,6 +42,11 @@
                 <span>Road Monitoring Map</span>
             </a>
 
+            <a href="#road-photos" class="nav-link">
+                <i data-lucide="images"></i>
+                <span>Road Photos</span>
+            </a>
+
             <a href="#reports" class="nav-link">
                 <i data-lucide="clipboard-list"></i>
                 <span>Reports</span>
@@ -190,6 +195,47 @@
             </div>
 
         </section>
+
+
+<!-- Road Photos Gallery -->
+<section class="dashboard-section" id="road-photos">
+
+    <div class="section-heading">
+        <div>
+            <h2>Road Photos</h2>
+            <p>Photographic observations submitted from mobile devices.</p>
+        </div>
+
+        <button class="secondary-button" id="refreshRoadPhotos">
+            <i data-lucide="refresh-cw"></i>
+            Refresh Photos
+        </button>
+    </div>
+
+    <div class="photo-gallery-controls">
+        <label for="photoStatusFilter">Review Status:</label>
+
+        <select id="photoStatusFilter">
+            <option value="all">All Photos</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+        </select>
+
+        <span id="photoGalleryCount">Loading photos...</span>
+    </div>
+
+    <div id="roadPhotoGallery" class="road-photo-gallery">
+        <p>Loading road photographs...</p>
+    </div>
+
+    <p class="table-note">
+        Photos without an associated severity report are observations
+        only. Their severity has not been assessed.
+    </p>
+
+</section>
+
 
 
         <!-- Recent Reports -->

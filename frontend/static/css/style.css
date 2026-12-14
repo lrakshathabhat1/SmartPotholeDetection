@@ -703,3 +703,273 @@ tbody tr:hover {
         font-size: 11px;
     }
 }
+
+
+/* =========================================
+   ROAD PHOTOS GALLERY
+========================================= */
+
+.photo-gallery-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding: 15px;
+    background: #ffffff;
+    border: 1px solid #e8ebef;
+    border-radius: 10px;
+}
+
+.photo-gallery-controls label {
+    color: #344054;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.photo-gallery-controls select {
+    min-width: 145px;
+    padding: 9px 12px;
+    border: 1px solid #d9dee7;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #344054;
+    font-family: inherit;
+    font-size: 13px;
+}
+
+#photoGalleryCount {
+    margin-left: auto;
+    color: #667085;
+    font-size: 12px;
+}
+
+.road-photo-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 20px;
+}
+
+.road-photo-card {
+    overflow: hidden;
+    background: #ffffff;
+    border: 1px solid #e6e9ee;
+    border-radius: 11px;
+    box-shadow: 0 2px 7px rgba(16, 24, 40, 0.04);
+    transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.road-photo-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 6px 18px rgba(16, 24, 40, 0.09);
+}
+
+.road-photo-thumbnail {
+    display: block;
+    width: 100%;
+    height: 190px;
+    object-fit: cover;
+    background: #f1f3f5;
+}
+
+.road-photo-card-body {
+    padding: 15px;
+}
+
+.road-photo-card-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.road-photo-card-heading h3 {
+    margin: 0;
+    color: #253247;
+    font-size: 14px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.photo-status-badge {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 5px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.photo-status-pending {
+    background: #fff3d9;
+    color: #946200;
+}
+
+.photo-status-approved {
+    background: #e5f5eb;
+    color: #267346;
+}
+
+.photo-status-rejected {
+    background: #fde8e8;
+    color: #a83232;
+}
+
+.road-photo-details {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.road-photo-detail {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: #667085;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.road-photo-detail i {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.road-photo-severity {
+    padding: 9px 10px;
+    margin-bottom: 12px;
+    border-radius: 7px;
+    background: #f5f7fa;
+    color: #475467;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.road-photo-card-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.road-photo-card-actions button {
+    flex: 1;
+    min-height: 36px;
+    padding: 8px 10px;
+    border: 1px solid #d9dee7;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #344054;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.road-photo-card-actions button:hover {
+    background: #f1f5f9;
+    border-color: #aab5c4;
+}
+
+.road-photo-card-actions .locate-photo-button {
+    border-color: #cbdaf5;
+    background: #eff5ff;
+    color: #285a9f;
+}
+
+.road-photo-card-actions .locate-photo-button:hover {
+    background: #e1edff;
+}
+
+.photo-gallery-message {
+    grid-column: 1 / -1;
+    padding: 35px 20px;
+    border: 1px dashed #d5dce5;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #667085;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+@media (max-width: 600px) {
+    .road-photo-gallery {
+        grid-template-columns: 1fr;
+    }
+
+    .photo-gallery-controls {
+        align-items: flex-start;
+    }
+
+    #photoGalleryCount {
+        width: 100%;
+        margin-left: 0;
+    }
+}
+
+
+.photo-upload-instructions {
+    background: #f0f6ff;
+    border: 1px solid #cbdcf5;
+    border-radius: 10px;
+    padding: 15px;
+    margin: 15px 0;
+    color: #26364a;
+}
+
+.photo-upload-instructions h4 {
+    margin: 0 0 10px;
+    font-size: 16px;
+}
+
+.photo-upload-instructions p {
+    font-size: 13px;
+    line-height: 1.6;
+    margin: 8px 0;
+}
+
+.photo-upload-instructions ol {
+    padding-left: 22px;
+    font-size: 13px;
+    line-height: 1.8;
+}
+
+.photo-upload-instructions + .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.photo-upload-instructions + .buttons button {
+    flex: 1;
+    min-width: 140px;
+}
+
+.delete-photo-button {
+    background: #fff0f0;
+    color: #c62828;
+    border: 1px solid #f1baba;
+    padding: 9px 13px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.delete-photo-button:hover {
+    background: #c62828;
+    color: white;
+}
+
+.delete-photo-button i {
+    width: 15px;
+    height: 15px;
+    vertical-align: middle;
+}

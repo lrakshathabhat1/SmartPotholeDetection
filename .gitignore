@@ -45,3 +45,18 @@ htmlcov/
 # Generated sensor analysis reports and graphs
 /reports/
 
+# Private uploaded road photos
+/uploads/road_photos/
+
+
+# Local image-screening experiments (not part of the final project)
+/models/image_screening/
+/inspect_photo_metadata.py
+/strip_test_metadata.py
+/temp_mobile_check.js
+/test_detectra.py
+/test_road_content_model.py
+/test_slop_detector.py
+
+# Include the reproducible simulated ML training dataset
+!/data/raw/sensor_dataset.csv

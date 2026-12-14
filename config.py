@@ -28,3 +28,6 @@ class Config:
 
     # JSON response configuration
     JSON_SORT_KEYS = False
+
+    # Maximum uploaded request size: 8 MB.
+    MAX_CONTENT_LENGTH = 8 * 1024 * 1024
