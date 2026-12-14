@@ -1,0 +1,347 @@
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    min-height: 100vh;
+    background: #f5f7f5;
+    color: #202c2b;
+    font-family: 'DM Sans', sans-serif;
+}
+
+.page-container {
+    width: min(1160px, 92%);
+    margin: auto;
+}
+
+.topbar {
+    height: 88px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #e2e9e3;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    color: #203b30;
+    text-decoration: none;
+    font-family: 'Manrope', sans-serif;
+    font-size: 23px;
+    font-weight: 800;
+}
+
+.brand-icon {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: #246b48;
+    color: white;
+}
+
+.project-label {
+    color: #74847a;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.7px;
+}
+
+.hero {
+    min-height: 650px;
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    align-items: center;
+    gap: 55px;
+    padding: 55px 0;
+}
+
+.hero-content {
+    max-width: 570px;
+}
+
+.eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #397a54;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.3px;
+    margin-bottom: 23px;
+}
+
+.status-dot,
+.illustration-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #4caa70;
+}
+
+h1 {
+    font-family: 'Manrope', sans-serif;
+    font-size: clamp(43px, 5.5vw, 67px);
+    line-height: 1.12;
+    letter-spacing: -2.7px;
+    color: #23352e;
+}
+
+h1 span {
+    color: #39835a;
+}
+
+.description {
+    max-width: 475px;
+    margin-top: 20px;
+    color: #75817b;
+    font-size: 15px;
+    line-height: 1.9;
+}
+
+.role-heading {
+    margin-top: 43px;
+    margin-bottom: 17px;
+}
+
+.role-heading h2 {
+    font-size: 17px;
+    font-weight: 700;
+    color: #293b33;
+}
+
+.role-heading p {
+    margin-top: 6px;
+    font-size: 13px;
+    color: #849088;
+}
+
+.role-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+}
+
+.role-card {
+    min-height: 104px;
+    padding: 19px;
+    display: flex;
+    align-items: center;
+    gap: 17px;
+    background: #ffffff;
+    border: 1px solid #e4ebe5;
+    border-radius: 13px;
+    text-decoration: none;
+    color: inherit;
+    transition: 0.2s ease;
+}
+
+.role-card:hover {
+    border-color: #80b494;
+    box-shadow: 0 9px 25px rgba(39, 94, 61, 0.09);
+    transform: translateY(-3px);
+}
+
+.card-icon {
+    width: 52px;
+    height: 52px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+}
+
+.card-icon svg {
+    width: 26px;
+    height: 26px;
+}
+
+.user-icon {
+    background: #e9f3ed;
+    color: #32774e;
+}
+
+.employee-icon {
+    background: #edf0f6;
+    color: #526b8e;
+}
+
+.card-text {
+    flex: 1;
+}
+
+.card-text h3 {
+    font-size: 15px;
+    font-weight: 700;
+    color: #293b33;
+}
+
+.card-text p {
+    margin-top: 6px;
+    color: #849088;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.card-arrow {
+    color: #55936a;
+    font-size: 25px;
+}
+
+.road-illustration {
+    min-height: 485px;
+    padding: 25px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    overflow: hidden;
+    background: #eaf1eb;
+    border: 1px solid #dfe9e0;
+    border-radius: 25px;
+}
+
+.illustration-label {
+    position: absolute;
+    top: 25px;
+    left: 25px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #60746a;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 1.1px;
+}
+
+.road-svg {
+    width: 100%;
+    max-width: 440px;
+    margin-top: 30px;
+}
+
+.illustration-note {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 13px 18px;
+    background: white;
+    border: 1px solid #e1e9e2;
+    border-radius: 12px;
+    box-shadow: 0 7px 22px rgba(40, 70, 48, 0.06);
+}
+
+.note-icon {
+    width: 35px;
+    height: 35px;
+    display: grid;
+    place-items: center;
+    background: #e8f3eb;
+    border-radius: 9px;
+    color: #397e54;
+    font-size: 23px;
+}
+
+.illustration-note strong {
+    font-size: 12px;
+    color: #304438;
+}
+
+.illustration-note p {
+    margin-top: 4px;
+    color: #87928a;
+    font-size: 10px;
+}
+
+footer {
+    min-height: 65px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid #e2e9e3;
+    color: #89958c;
+    font-size: 11px;
+}
+
+footer span:first-child {
+    font-weight: 700;
+    color: #526b5a;
+}
+
+@media (max-width: 850px) {
+    .hero {
+        grid-template-columns: 1fr;
+        gap: 35px;
+        padding: 55px 0;
+    }
+
+    .hero-content {
+        max-width: 650px;
+        margin: auto;
+        width: 100%;
+    }
+
+    .road-illustration {
+        min-height: 390px;
+    }
+
+    .road-svg {
+        max-width: 340px;
+    }
+}
+
+@media (max-width: 500px) {
+    .project-label {
+        font-size: 8px;
+        letter-spacing: 0.7px;
+    }
+
+    .topbar {
+        height: 72px;
+    }
+
+    .brand {
+        font-size: 20px;
+    }
+
+    .hero {
+        padding: 42px 0;
+    }
+
+    h1 {
+        font-size: 44px;
+    }
+
+    .description {
+        font-size: 14px;
+    }
+
+    .role-card {
+        padding: 14px;
+        gap: 12px;
+    }
+
+    .card-icon {
+        width: 45px;
+        height: 45px;
+    }
+
+    .road-illustration {
+        min-height: 320px;
+        padding: 15px;
+    }
+
+    footer {
+        gap: 10px;
+        font-size: 9px;
+    }
+}

@@ -98,11 +98,17 @@
             </div>
 
             <div class="topbar-right">
-                <span class="mode-label">DEMO MODE</span>
-                <button class="icon-button" aria-label="Notifications">
-                    <i data-lucide="bell"></i>
-                </button>
-            </div>
+    <span class="mode-label">DEMO MODE</span>
+
+    <button class="icon-button" aria-label="Notifications">
+        <i data-lucide="bell"></i>
+    </button>
+
+    <button class="logout-button" id="logoutButton">
+        <i data-lucide="log-out"></i>
+        <span>Logout</span>
+    </button>
+</div>
         </header>
 
         <!-- Overview -->
@@ -478,6 +484,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
+<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 
 <script>

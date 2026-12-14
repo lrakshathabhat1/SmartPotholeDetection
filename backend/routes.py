@@ -1,5 +1,5 @@
 
-from flask import Blueprint, request, jsonify, Response, current_app
+from flask import Blueprint, request, jsonify, Response, current_app, session
 from datetime import datetime, timezone
 import json
 import hashlib
@@ -15,6 +15,63 @@ from backend.pdi import calculate_pdi
 
 
 api = Blueprint("api", __name__, url_prefix="/api")
+
+
+# --------------------------------------------------
+# MUNICIPAL API ACCESS CONTROL
+# --------------------------------------------------
+
+@api.before_request
+def require_municipal_employee():
+
+    # Allow browser CORS preflight requests.
+    if request.method == "OPTIONS":
+        return None
+
+    # These endpoints must remain public for mobile users
+    # and the existing ML integration.
+    public_endpoints = {
+        "api.create_report",
+        "api.analyze_mobile_demo",
+        "api.submit_sensor_reading"
+    }
+
+    if request.endpoint in public_endpoints:
+        return None
+
+    employee_id = session.get("employee_id")
+
+    if not employee_id:
+        return jsonify({
+            "success": False,
+            "message": "Municipal employee login required."
+        }), 401
+
+    # Confirm that the account still exists and is active.
+    connection = get_db_connection()
+
+    try:
+        employee = connection.execute(
+            """
+            SELECT is_active
+            FROM municipal_employees
+            WHERE employee_id = ?
+            """,
+            (employee_id,)
+        ).fetchone()
+    finally:
+        connection.close()
+
+    if employee is None or not employee["is_active"]:
+        session.clear()
+
+        return jsonify({
+            "success": False,
+            "message": "Your employee session is no longer valid."
+        }), 401
+
+    return None
+
 
 
 # --------------------------------------------------

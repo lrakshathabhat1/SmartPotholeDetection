@@ -663,3 +663,43 @@ tbody tr:hover {
         padding: 20px 15px;
     }
 }
+
+
+/* --------------------------------
+   MUNICIPAL EMPLOYEE LOGOUT
+-------------------------------- */
+
+.logout-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 37px;
+    padding: 0 13px;
+    border: 1px solid #e4dada;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #a34b4b;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.logout-button i {
+    width: 15px;
+    height: 15px;
+}
+
+.logout-button:hover {
+    background: #fff2f2;
+    border-color: #d9aaaa;
+}
+
+@media (max-width: 600px) {
+    .logout-button {
+        padding: 0 9px;
+        font-size: 11px;
+    }
+}

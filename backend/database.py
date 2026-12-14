@@ -127,6 +127,36 @@ def initialize_database():
             )
         """)
 
+
+        # Municipal employee accounts for secure dashboard access.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS municipal_employees (
+                employee_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'employee'
+                    CHECK (role IN ('admin', 'employee')),
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # Password reset tokens are stored as hashes, never as plain tokens.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                token_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                employee_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (employee_id)
+                    REFERENCES municipal_employees(employee_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+
         connection.commit()
 
     finally:

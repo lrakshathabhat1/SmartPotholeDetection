@@ -1,0 +1,208 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>RoadWatch | Welcome</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/welcome.css') }}">
+</head>
+
+<body>
+
+    <main class="page-container">
+
+        <header class="topbar">
+            <a href="/" class="brand">
+                <span class="brand-icon">R</span>
+                <span>RoadWatch</span>
+            </a>
+
+            <span class="project-label">
+                SMART ROAD MONITORING SYSTEM
+            </span>
+        </header>
+
+        <section class="hero">
+
+            <div class="hero-content">
+
+                <div class="eyebrow">
+                    <span class="status-dot"></span>
+                    SMARTER ROADS. SAFER JOURNEYS.
+                </div>
+
+                <h1>
+                    Making every road
+                    <span>count.</span>
+                </h1>
+
+                <p class="description">
+                    A smart crowdsourced road monitoring system
+                    that helps identify potholes, analyse road
+                    conditions and support better maintenance.
+                </p>
+
+                <div class="role-heading">
+                    <h2>How would you like to continue?</h2>
+                    <p>Select your role to get started.</p>
+                </div>
+
+                <div class="role-cards">
+
+                    <a href="/mobile" class="role-card user-card">
+
+                        <div class="card-icon user-icon">
+                            <svg viewBox="0 0 24 24"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="1.7"
+                                 stroke-linecap="round"
+                                 stroke-linejoin="round">
+                                <rect x="6" y="2" width="12"
+                                      height="20" rx="2"/>
+                                <path d="M11 18h2"/>
+                                <path d="M9 6h6"/>
+                            </svg>
+                        </div>
+
+                        <div class="card-text">
+                            <h3>User</h3>
+                            <p>
+                                Detect road conditions using
+                                your mobile device.
+                            </p>
+                        </div>
+
+                        <span class="card-arrow">→</span>
+
+                    </a>
+
+                    <a href="/login"
+                       class="role-card employee-card">
+
+                        <div class="card-icon employee-icon">
+                            <svg viewBox="0 0 24 24"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="1.7"
+                                 stroke-linecap="round"
+                                 stroke-linejoin="round">
+                                <path d="M3 21h18"/>
+                                <path d="M5 21V7l7-4 7 4v14"/>
+                                <path d="M9 21v-6h6v6"/>
+                                <path d="M9 9h.01M15 9h.01"/>
+                            </svg>
+                        </div>
+
+                        <div class="card-text">
+                            <h3>Municipal Employee</h3>
+                            <p>
+                                Access road reports and
+                                monitoring dashboard.
+                            </p>
+                        </div>
+
+                        <span class="card-arrow">→</span>
+
+                    </a>
+
+                </div>
+
+            </div>
+
+            <div class="road-illustration">
+
+                <div class="illustration-label">
+                    <span class="illustration-dot"></span>
+                    ROAD CONDITION MONITORING
+                </div>
+
+                <svg class="road-svg"
+                     viewBox="0 0 500 430"
+                     xmlns="http://www.w3.org/2000/svg">
+
+                    <path d="M135 430 L205 30 L295 30 L365 430"
+                          fill="#343e4a"/>
+
+                    <path d="M135 430 L205 30"
+                          stroke="#65717d"
+                          stroke-width="3"/>
+
+                    <path d="M365 430 L295 30"
+                          stroke="#65717d"
+                          stroke-width="3"/>
+
+                    <path d="M250 55 L250 110
+                             M250 150 L250 205
+                             M250 245 L250 300
+                             M250 340 L250 395"
+                          stroke="#e8e8d9"
+                          stroke-width="5"
+                          stroke-linecap="round"
+                          stroke-dasharray="17 12"/>
+
+                    <path d="M210 275
+                             Q230 260 247 276
+                             Q264 260 286 278
+                             L278 291
+                             Q250 301 222 291 Z"
+                          fill="#151e29"
+                          stroke="#7d8993"
+                          stroke-width="2"/>
+
+                    <circle cx="90" cy="105" r="32"
+                            fill="#dcece0"/>
+
+                    <path d="M77 105 L87 115 L105 93"
+                          stroke="#27804d"
+                          stroke-width="5"
+                          fill="none"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"/>
+
+                    <circle cx="400" cy="175" r="32"
+                            fill="#dcece0"/>
+
+                    <path d="M400 157 L400 193
+                             M382 175 L418 175"
+                          stroke="#27804d"
+                          stroke-width="4"
+                          stroke-linecap="round"/>
+
+                    <path d="M48 330 L90 285 L132 330"
+                          stroke="#8aa995"
+                          stroke-width="3"
+                          fill="none"/>
+
+                    <path d="M365 340 L410 295 L455 340"
+                          stroke="#8aa995"
+                          stroke-width="3"
+                          fill="none"/>
+
+                </svg>
+
+                <div class="illustration-note">
+                    <span class="note-icon">⌖</span>
+                    <div>
+                        <strong>Smart detection</strong>
+                        <p>Turning road data into action.</p>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <footer>
+            <span>RoadWatch</span>
+            <span>Secure Crowdsourced Road Quality Monitoring</span>
+        </footer>
+
+    </main>
+
+</body>
+</html>

@@ -93,12 +93,25 @@ let eventChartInstance = null;
    3. API HELPER
 ========================================= */
 
+
 async function fetchAPI(endpoint) {
 
     const response = await fetch(endpoint);
 
+    if (response.status === 401) {
+
+        window.location.replace("/login");
+
+        const error = new Error("Employee login required.");
+        error.status = 401;
+
+        throw error;
+    }
+
     if (!response.ok) {
-        throw new Error(`API request failed: ${response.status}`);
+        const error = new Error(`API request failed: ${response.status}`);
+        error.status = response.status;
+        throw error;
     }
 
     const result = await response.json();
@@ -109,6 +122,7 @@ async function fetchAPI(endpoint) {
 
     return result;
 }
+
 
 
 /* =========================================
@@ -222,8 +236,13 @@ async function loadDashboardData() {
 
     } catch (error) {
 
-        console.error("Dashboard loading error:", error);
-        console.warn("Using demo fallback data.");
+    console.error("Dashboard loading error:", error);
+
+    if (error.status === 401) {
+        return;
+    }
+
+    console.warn("Using demo fallback data.");
 
         dashboardReports =
             demoReports.map(report => ({ ...report }));
