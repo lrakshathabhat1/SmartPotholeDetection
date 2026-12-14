@@ -110,6 +110,42 @@
             font-size: 15px;
             background: white;
         }
+
+
+        /* Road photo reporting */
+        .photo-preview {
+            width: 100%;
+            max-height: 300px;
+            object-fit: contain;
+            background: #f2f5f3;
+            border-radius: 10px;
+            margin-top: 12px;
+            display: none;
+        }
+
+        .photo-input {
+            display: none;
+        }
+
+        #photoSubmitButton {
+            background: #315b87;
+            width: 100%;
+            margin-top: 12px;
+        }
+
+        #photoRemoveButton {
+            background: #b33a3a;
+            margin-top: 10px;
+        }
+
+        .photo-info {
+            padding: 12px;
+            background: #f2f5f3;
+            border-radius: 8px;
+            margin-top: 12px;
+            overflow-wrap: anywhere;
+        }
+
     </style>
 </head>
 
@@ -119,6 +155,116 @@
 
     <h1>SmartPotholeDetection</h1>
     <p class="subtitle">Mobile GPS and Motion Sensor Testing</p>
+
+
+
+<div class="card">
+    <h3>Road Photo Reporting</h3>
+
+    <p class="small">
+        Upload a photograph of a road or pothole.
+        You can use your camera or choose an existing image.
+        Sensor monitoring is not required.
+    </p>
+
+    <div class="photo-upload-instructions">
+        <h4>📍 Before uploading a photo</h4>
+
+        <p>
+            Photos must contain the location where they were taken.
+            Photos without capture GPS information will be rejected.
+        </p>
+
+        <ol>
+            <li>Open your phone's Camera app.</li>
+            <li>Go to Camera Settings.</li>
+            <li>Enable <strong>Location tags</strong>,
+                <strong>Save location</strong>, or
+                <strong>Geo-tagging</strong>.</li>
+            <li>Take a new photo using your phone camera.</li>
+            <li>Return here and select the photo from Gallery.</li>
+        </ol>
+
+        <p>
+            <strong>Important:</strong> Photos shared through
+            WhatsApp, downloaded from social media, or edited
+            using some apps may lose their GPS information
+            and be rejected.
+        </p>
+
+        <p>
+            <strong>Camera:</strong> GPS is recorded by the browser
+            before opening the camera.
+            <br>
+            <strong>Gallery:</strong> Original EXIF GPS information
+            is required.
+        </p>
+    </div>
+
+    <div class="buttons">
+        <button type="button" id="cameraButton">
+            Take Photo
+        </button>
+
+        <button type="button" id="galleryButton">
+            Choose from Gallery
+        </button>
+    </div>
+</div>
+
+
+        <input
+            type="file"
+            id="cameraInput"
+            class="photo-input"
+            accept="image/*"
+            capture="environment"
+        >
+
+        <input
+            type="file"
+            id="galleryInput"
+            class="photo-input"
+            accept="image/jpeg,image/png,image/webp"
+        >
+
+        <img
+            id="photoPreview"
+            class="photo-preview"
+            alt="Selected road photo preview"
+        >
+
+        <div id="photoInfo" class="photo-info" style="display:none;">
+            <p><strong>Selected image:</strong> <span id="photoName">-</span></p>
+            <p><strong>Location:</strong> <span id="photoGPS">Waiting...</span></p>
+            <p><strong>GPS accuracy:</strong> <span id="photoAccuracy">-</span></p>
+            <p><strong>Location recorded:</strong> <span id="photoLocationTime">-</span></p>
+            <p><strong>Selection method:</strong> <span id="photoSource">-</span></p>
+        </div>
+
+        <button
+            type="button"
+            id="photoRemoveButton"
+            style="display:none;"
+        >
+            Remove Photo
+        </button>
+
+        <button
+            type="button"
+            id="photoSubmitButton"
+            disabled
+        >
+            Submit Road Photo
+        </button>
+
+        <p id="photoStatus" class="small">
+            No photo selected. Photo reporting is optional.
+        </p>
+
+
+    </div>
+
 
     <div class="card">
         <h3>Monitoring Status</h3>
@@ -904,6 +1050,411 @@
             button.disabled = false;
         }
     }
+
+
+    // =========================================
+    // ROAD PHOTO REPORTING
+    // =========================================
+
+
+    // =========================================
+    // ROAD PHOTO REPORTING
+    // =========================================
+
+    let selectedRoadPhoto = null;
+    let photoObjectURL = null;
+    let photoGPS = null;
+    let photoLocationRecordedAt = null;
+    let photoSelectionMethod = "";
+
+    // Separate GPS information for camera workflow.
+    let cameraCaptureGPS = null;
+    let cameraCaptureRecordedAt = null;
+
+    const cameraInput = document.getElementById("cameraInput");
+    const galleryInput = document.getElementById("galleryInput");
+
+    const photoStatus = document.getElementById("photoStatus");
+
+    // Obtain fresh GPS coordinates.
+    function getCurrentPhotoGPS() {
+        return new Promise(function (resolve, reject) {
+
+            if (!navigator.geolocation) {
+                reject(new Error("GPS is not supported by this browser."));
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                resolve,
+                reject,
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 0,
+                    timeout: 20000
+                }
+            );
+        });
+    }
+
+    // CAMERA BUTTON
+    // Record GPS BEFORE opening the native camera.
+    document.getElementById("cameraButton").addEventListener(
+        "click",
+        async function () {
+
+            clearPhotoSelection();
+
+            cameraCaptureGPS = null;
+            cameraCaptureRecordedAt = null;
+
+            photoStatus.textContent =
+                "Obtaining GPS before opening the camera...";
+
+            try {
+
+                const position = await getCurrentPhotoGPS();
+
+                cameraCaptureGPS = {
+                    latitude: position.coords.latitude,
+                    longitude: position.coords.longitude,
+                    accuracy: position.coords.accuracy
+                };
+
+                cameraCaptureRecordedAt = new Date().toISOString();
+
+                photoStatus.textContent =
+                    "GPS recorded. Opening camera...";
+
+                cameraInput.click();
+
+            } catch (error) {
+
+                cameraCaptureGPS = null;
+                cameraCaptureRecordedAt = null;
+
+                photoStatus.textContent =
+                    "Camera cannot open without GPS: " + error.message;
+            }
+        }
+    );
+
+    // GALLERY BUTTON
+    // Gallery photos must contain their own EXIF GPS.
+    document.getElementById("galleryButton").addEventListener(
+        "click",
+        function () {
+
+            clearPhotoSelection();
+
+            cameraCaptureGPS = null;
+            cameraCaptureRecordedAt = null;
+
+            photoStatus.textContent =
+                "Choose an original photo containing EXIF GPS information.";
+
+            galleryInput.click();
+        }
+    );
+
+    cameraInput.addEventListener("change", function () {
+
+        const file = cameraInput.files[0];
+
+        if (!file) {
+            cameraCaptureGPS = null;
+            cameraCaptureRecordedAt = null;
+
+            photoStatus.textContent =
+                "Camera selection cancelled. You can try again.";
+
+            return;
+        }
+
+        handlePhotoSelection(file, "camera");
+    });
+
+    galleryInput.addEventListener("change", function () {
+
+        const file = galleryInput.files[0];
+
+        if (!file) {
+            photoStatus.textContent =
+                "Gallery selection cancelled.";
+
+            return;
+        }
+
+        handlePhotoSelection(file, "gallery");
+    });
+
+    // COMMON IMAGE VALIDATION AND PREVIEW
+    async function handlePhotoSelection(file, method) {
+
+        clearPhotoSelection();
+
+        if (!file) return;
+
+        const allowedTypes = [
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+        ];
+
+        if (!allowedTypes.includes(file.type)) {
+            photoStatus.textContent =
+                "Unsupported image type. Choose JPEG, PNG or WebP.";
+            return;
+        }
+
+        if (file.size > 8 * 1024 * 1024) {
+            photoStatus.textContent =
+                "Image is too large. Maximum size is 8 MB.";
+            return;
+        }
+
+        if (file.size === 0) {
+            photoStatus.textContent =
+                "The selected image is empty.";
+            return;
+        }
+
+        try {
+
+            const imageBitmap = await createImageBitmap(file);
+
+            if (imageBitmap.width * imageBitmap.height > 20000000) {
+                imageBitmap.close();
+
+                throw new Error("Image dimensions are too large.");
+            }
+
+            imageBitmap.close();
+
+            selectedRoadPhoto = file;
+            photoSelectionMethod = method;
+
+            photoObjectURL = URL.createObjectURL(file);
+
+            const preview = document.getElementById("photoPreview");
+
+            preview.src = photoObjectURL;
+            preview.style.display = "block";
+
+            document.getElementById("photoName").textContent =
+                file.name;
+
+            if (method === "camera") {
+
+                if (!cameraCaptureGPS || !cameraCaptureRecordedAt) {
+                    throw new Error(
+                        "Camera GPS is missing. Please take the photo again."
+                    );
+                }
+
+                photoGPS = cameraCaptureGPS;
+                photoLocationRecordedAt = cameraCaptureRecordedAt;
+
+                document.getElementById("photoGPS").textContent =
+                    photoGPS.latitude.toFixed(7) + ", " +
+                    photoGPS.longitude.toFixed(7);
+
+                document.getElementById("photoAccuracy").textContent =
+                    photoGPS.accuracy.toFixed(2) + " metres";
+
+                document.getElementById("photoLocationTime").textContent =
+                    new Date(photoLocationRecordedAt).toLocaleString();
+
+                document.getElementById("photoSource").textContent =
+                    "Camera workflow GPS (recorded before opening camera)";
+
+                photoStatus.textContent =
+                    "Camera photo selected. Capture-workflow GPS recorded.";
+
+            } else {
+
+                // Do not substitute current phone GPS for gallery photos.
+                photoGPS = null;
+                photoLocationRecordedAt = null;
+
+                document.getElementById("photoGPS").textContent =
+                    "Will be read from original image EXIF";
+
+                document.getElementById("photoAccuracy").textContent =
+                    "Not available from gallery selection";
+
+                document.getElementById("photoLocationTime").textContent =
+                    "Will be read from EXIF if available";
+
+                document.getElementById("photoSource").textContent =
+                    "Gallery (original EXIF GPS required)";
+
+                photoStatus.textContent =
+                    "Photo selected. Its EXIF capture GPS will be checked by the server.";
+            }
+
+            document.getElementById("photoInfo").style.display =
+                "block";
+
+            document.getElementById("photoRemoveButton").style.display =
+                "block";
+
+            document.getElementById("photoSubmitButton").disabled =
+                false;
+
+        } catch (error) {
+
+            clearPhotoSelection();
+
+            photoStatus.textContent =
+                "Photo selection failed: " + error.message;
+        }
+    }
+
+    // CLEAR SELECTED PHOTO
+    function clearPhotoSelection() {
+
+        selectedRoadPhoto = null;
+        photoGPS = null;
+        photoLocationRecordedAt = null;
+        photoSelectionMethod = "";
+
+        if (photoObjectURL) {
+            URL.revokeObjectURL(photoObjectURL);
+            photoObjectURL = null;
+        }
+
+        const preview = document.getElementById("photoPreview");
+
+        preview.removeAttribute("src");
+        preview.style.display = "none";
+
+        document.getElementById("photoInfo").style.display =
+            "none";
+
+        document.getElementById("photoRemoveButton").style.display =
+            "none";
+
+        document.getElementById("photoSubmitButton").disabled =
+            true;
+
+        cameraInput.value = "";
+        galleryInput.value = "";
+    }
+
+    // REMOVE PHOTO BUTTON
+    document.getElementById("photoRemoveButton").addEventListener(
+        "click",
+        function () {
+
+            clearPhotoSelection();
+
+            cameraCaptureGPS = null;
+            cameraCaptureRecordedAt = null;
+
+            photoStatus.textContent =
+                "Photo removed. You can select another image.";
+        }
+    );
+
+    // SUBMIT BUTTON
+    document.getElementById("photoSubmitButton").addEventListener(
+        "click",
+        uploadRoadPhoto
+    );
+
+    async function uploadRoadPhoto() {
+
+        if (!selectedRoadPhoto || !photoSelectionMethod) {
+            photoStatus.textContent =
+                "Please select a photo first.";
+            return;
+        }
+
+        if (
+            photoSelectionMethod === "camera" &&
+            (!cameraCaptureGPS || !cameraCaptureRecordedAt)
+        ) {
+            photoStatus.textContent =
+                "Camera capture GPS is missing. Please take the photo again.";
+            return;
+        }
+
+        const button = document.getElementById("photoSubmitButton");
+
+        button.disabled = true;
+
+        photoStatus.textContent =
+            "Uploading photo and checking capture location...";
+
+        try {
+
+            const formData = new FormData();
+
+            formData.append("photo", selectedRoadPhoto);
+            formData.append("capture_method", photoSelectionMethod);
+
+            // Only camera workflow sends separately recorded capture GPS.
+            if (photoSelectionMethod === "camera") {
+
+                formData.append(
+                    "camera_capture_latitude",
+                    cameraCaptureGPS.latitude
+                );
+
+                formData.append(
+                    "camera_capture_longitude",
+                    cameraCaptureGPS.longitude
+                );
+
+                formData.append(
+                    "camera_capture_recorded_at",
+                    cameraCaptureRecordedAt
+                );
+            }
+
+            // Do NOT send current upload GPS as capture GPS.
+            // The backend independently checks gallery EXIF GPS.
+
+            const response = await fetch("/api/road-photos", {
+                method: "POST",
+                body: formData
+            });
+
+            let result;
+
+            try {
+                result = await response.json();
+            } catch {
+                throw new Error("Server returned an invalid response.");
+            }
+
+            if (!response.ok || !result.success) {
+                throw new Error(
+                    result.message || "Photo upload failed."
+                );
+            }
+
+            photoStatus.textContent =
+                "Photo submitted successfully! Photo ID: " +
+                result.photo_id +
+                ". Current review status: Pending.";
+
+            clearPhotoSelection();
+
+            cameraCaptureGPS = null;
+            cameraCaptureRecordedAt = null;
+
+        } catch (error) {
+
+            photoStatus.textContent =
+                "Upload failed: " + error.message;
+
+            button.disabled = false;
+        }
+    }
+
+
 
 
 </script>

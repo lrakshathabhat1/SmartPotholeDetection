@@ -1,5 +1,5 @@
 
-from flask import Blueprint, request, jsonify, Response, current_app, session
+from flask import Blueprint, request, jsonify, Response, current_app, session, send_file
 from datetime import datetime, timezone
 import json
 import hashlib
@@ -12,6 +12,8 @@ from backend.database import get_db_connection
 from backend.security import sign_data, verify_signature
 from backend.clustering import cluster_pothole_reports
 from backend.pdi import calculate_pdi
+from pathlib import Path
+from backend.photo_utils import process_uploaded_photo
 
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -31,10 +33,11 @@ def require_municipal_employee():
     # These endpoints must remain public for mobile users
     # and the existing ML integration.
     public_endpoints = {
-        "api.create_report",
-        "api.analyze_mobile_demo",
-        "api.submit_sensor_reading"
-    }
+    "api.create_report",
+    "api.analyze_mobile_demo",
+    "api.submit_sensor_reading",
+    "api.upload_road_photo"
+}
 
     if request.endpoint in public_endpoints:
         return None
@@ -1305,6 +1308,556 @@ def get_sensor_readings():
             "count": len(readings),
             "data": readings
         }), 200
+
+    finally:
+        connection.close()
+
+        # --------------------------------------------------
+# ROAD PHOTO UPLOAD
+# --------------------------------------------------
+
+
+@api.route("/road-photos", methods=["POST"])
+def upload_road_photo():
+    """Receive a road photo only when capture-location evidence is available."""
+
+    from flask import current_app
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    photo = request.files.get("photo")
+
+    if photo is None:
+        return jsonify({
+            "success": False,
+            "message": "Please select a photo."
+        }), 400
+
+    def read_coordinate(field, minimum, maximum):
+        raw_value = request.form.get(field)
+
+        if raw_value is None or raw_value.strip() == "":
+            return None
+
+        try:
+            value = float(raw_value)
+
+            if not math.isfinite(value):
+                raise ValueError
+
+            if not minimum <= value <= maximum:
+                raise ValueError
+
+            return value
+
+        except (ValueError, TypeError):
+            raise ValueError(f"Invalid {field} value.")
+
+    try:
+        # Current phone location is stored separately for auditing.
+        upload_latitude = read_coordinate("latitude", -90, 90)
+        upload_longitude = read_coordinate("longitude", -180, 180)
+        gps_accuracy = read_coordinate("gps_accuracy", 0, 100000)
+
+        if (upload_latitude is None) != (upload_longitude is None):
+            raise ValueError(
+                "Both upload latitude and longitude must be provided together."
+            )
+
+        # Camera workflow coordinates are separate from upload coordinates.
+        camera_latitude = read_coordinate(
+            "camera_capture_latitude", -90, 90
+        )
+        camera_longitude = read_coordinate(
+            "camera_capture_longitude", -180, 180
+        )
+
+        if (camera_latitude is None) != (camera_longitude is None):
+            raise ValueError(
+                "Both camera capture coordinates must be provided together."
+            )
+
+        capture_method = request.form.get(
+            "capture_method", ""
+        ).strip().lower()
+
+        if capture_method not in ("camera", "gallery"):
+            raise ValueError(
+                "Please select a photo using the camera or gallery."
+            )
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "message": str(error)
+        }), 400
+
+    report_id = request.form.get("report_id")
+
+    if report_id:
+        try:
+            report_id = int(report_id)
+
+            if report_id <= 0:
+                raise ValueError
+
+        except (ValueError, TypeError):
+            return jsonify({
+                "success": False,
+                "message": "Invalid report_id."
+            }), 400
+
+    storage_directory = (
+        Path(current_app.root_path)
+        / "uploads"
+        / "road_photos"
+    )
+
+    saved_photo = None
+    connection = None
+
+    try:
+        saved_photo = process_uploaded_photo(
+            photo,
+            storage_directory
+        )
+
+        exif_latitude = saved_photo["capture_latitude"]
+        exif_longitude = saved_photo["capture_longitude"]
+        captured_at = saved_photo["captured_at"]
+
+        # Prefer actual coordinates embedded in the image.
+        if exif_latitude is not None and exif_longitude is not None:
+            capture_latitude = exif_latitude
+            capture_longitude = exif_longitude
+            location_source = "exif_capture"
+
+        # Only the camera workflow may use separately recorded GPS.
+        elif (
+            capture_method == "camera"
+            and camera_latitude is not None
+            and camera_longitude is not None
+        ):
+            capture_latitude = camera_latitude
+            capture_longitude = camera_longitude
+            location_source = "device_capture"
+
+            camera_recorded_at = request.form.get(
+                "camera_capture_recorded_at", ""
+            ).strip()
+
+            if not camera_recorded_at:
+                raise ValueError(
+                    "Camera capture time is missing. Please take the photo again."
+                )
+
+            try:
+                parsed_time = datetime.fromisoformat(
+                    camera_recorded_at.replace("Z", "+00:00")
+                )
+
+                if parsed_time.tzinfo is None:
+                    raise ValueError
+
+                captured_at = parsed_time.isoformat()
+
+            except (ValueError, TypeError):
+                raise ValueError(
+                    "Invalid camera capture time. Please take the photo again."
+                )
+
+        else:
+            raise ValueError(
+                "Photo rejected: capture GPS is missing. "
+                "Gallery photos must contain EXIF GPS. "
+                "Camera photos must have GPS recorded during the camera workflow."
+            )
+
+        # Map coordinates can ONLY come from capture coordinates.
+        map_latitude = capture_latitude
+        map_longitude = capture_longitude
+
+        uploaded_at = datetime.now(timezone.utc).isoformat()
+
+        connection = get_db_connection()
+
+        if report_id is not None:
+            report_exists = connection.execute(
+                """
+                SELECT report_id
+                FROM road_reports
+                WHERE report_id = ?
+                """,
+                (report_id,)
+            ).fetchone()
+
+            if report_exists is None:
+                raise ValueError(
+                    "The linked road report does not exist."
+                )
+
+        cursor = connection.execute(
+            """
+            INSERT INTO road_photos (
+                stored_filename,
+                original_filename,
+                mime_type,
+                file_size,
+                sha256_hash,
+                capture_latitude,
+                capture_longitude,
+                captured_at,
+                upload_latitude,
+                upload_longitude,
+                upload_gps_accuracy,
+                map_latitude,
+                map_longitude,
+                location_source,
+                report_id,
+                screening_status,
+                road_content_status,
+                ai_detection_status,
+                screening_reason,
+                uploaded_at
+            )
+            VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            )
+            """,
+            (
+                saved_photo["stored_filename"],
+                saved_photo["original_filename"],
+                saved_photo["mime_type"],
+                saved_photo["file_size"],
+                saved_photo["sha256_hash"],
+                capture_latitude,
+                capture_longitude,
+                captured_at,
+                upload_latitude,
+                upload_longitude,
+                gps_accuracy,
+                map_latitude,
+                map_longitude,
+                location_source,
+                report_id,
+                "pending",
+                "not_run",
+                "not_run",
+                "Awaiting road-content and AI-image screening.",
+                uploaded_at
+            )
+        )
+
+        photo_id = cursor.lastrowid
+        connection.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Photo uploaded and queued for screening.",
+            "photo_id": photo_id,
+            "screening_status": "pending",
+            "location_source": location_source,
+            "map_location_available": True,
+            "uploaded_at": uploaded_at
+        }), 201
+
+    except ValueError as error:
+        if connection is not None:
+            connection.rollback()
+
+        if saved_photo is not None:
+            stored_path = (
+                storage_directory / saved_photo["stored_filename"]
+            )
+
+            if stored_path.exists():
+                stored_path.unlink()
+
+        return jsonify({
+            "success": False,
+            "message": str(error)
+        }), 400
+
+    except Exception:
+        if connection is not None:
+            connection.rollback()
+
+        if saved_photo is not None:
+            stored_path = (
+                storage_directory / saved_photo["stored_filename"]
+            )
+
+            if stored_path.exists():
+                stored_path.unlink()
+
+        current_app.logger.exception(
+            "Road photo upload failed."
+        )
+
+        return jsonify({
+            "success": False,
+            "message": "Could not upload the photo. Please try again."
+        }), 500
+
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+
+# --------------------------------------------------
+# MUNICIPAL ROAD PHOTO MANAGEMENT
+# --------------------------------------------------
+
+@api.route("/road-photos", methods=["GET"])
+def get_road_photos():
+    """Return road photos for the authenticated municipal dashboard."""
+
+    status = request.args.get("status", "all").strip().lower()
+
+    allowed_statuses = {
+        "all",
+        "pending",
+        "approved",
+        "rejected"
+    }
+
+    if status not in allowed_statuses:
+        return jsonify({
+            "success": False,
+            "message": "Invalid photo screening status."
+        }), 400
+
+    connection = get_db_connection()
+
+    try:
+        query = """
+            SELECT
+                p.photo_id,
+                p.original_filename,
+                p.mime_type,
+                p.file_size,
+                p.sha256_hash,
+                p.capture_latitude,
+                p.capture_longitude,
+                p.captured_at,
+                p.upload_latitude,
+                p.upload_longitude,
+                p.upload_gps_accuracy,
+                p.map_latitude,
+                p.map_longitude,
+                p.location_source,
+                p.report_id,
+                p.screening_status,
+                p.road_content_status,
+                p.ai_detection_status,
+                p.screening_reason,
+                p.uploaded_at,
+                p.reviewed_at,
+                r.severity_level,
+                r.severity_score,
+                r.event_type
+            FROM road_photos AS p
+            LEFT JOIN road_reports AS r
+                ON p.report_id = r.report_id
+        """
+
+        parameters = []
+
+        if status != "all":
+            query += " WHERE p.screening_status = ?"
+            parameters.append(status)
+
+        query += " ORDER BY p.uploaded_at DESC"
+
+        rows = connection.execute(
+            query,
+            parameters
+        ).fetchall()
+
+        photos = []
+
+        for row in rows:
+            photo = dict(row)
+
+            photo["image_url"] = (
+                f"/api/road-photos/{photo['photo_id']}/image"
+            )
+
+            photos.append(photo)
+
+        return jsonify({
+            "success": True,
+            "count": len(photos),
+            "photos": photos
+        }), 200
+
+    except Exception:
+        current_app.logger.exception(
+            "Could not retrieve road photos."
+        )
+
+        return jsonify({
+            "success": False,
+            "message": "Could not load road photos."
+        }), 500
+
+    finally:
+        connection.close()
+
+
+@api.route("/road-photos/<int:photo_id>/image", methods=["GET"])
+def get_road_photo_image(photo_id):
+    """Serve a privately stored road photo to authenticated employees."""
+
+    connection = get_db_connection()
+
+    try:
+        photo = connection.execute(
+            """
+            SELECT stored_filename, mime_type
+            FROM road_photos
+            WHERE photo_id = ?
+            """,
+            (photo_id,)
+        ).fetchone()
+
+        if photo is None:
+            return jsonify({
+                "success": False,
+                "message": "Photo not found."
+            }), 404
+
+        storage_directory = (
+            Path(current_app.root_path)
+            / "uploads"
+            / "road_photos"
+        ).resolve()
+
+        image_path = (
+            storage_directory / photo["stored_filename"]
+        ).resolve()
+
+        # Prevent paths outside the private photo directory.
+        if image_path.parent != storage_directory:
+            return jsonify({
+                "success": False,
+                "message": "Invalid photo storage path."
+            }), 400
+
+        if not image_path.is_file():
+            return jsonify({
+                "success": False,
+                "message": "Photo file is missing."
+            }), 404
+
+        response = send_file(
+            image_path,
+            mimetype=photo["mime_type"],
+            conditional=True,
+            max_age=0
+        )
+
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+
+        return response
+
+    except Exception:
+        current_app.logger.exception(
+            "Could not serve road photo."
+        )
+
+        return jsonify({
+            "success": False,
+            "message": "Could not display this photo."
+        }), 500
+
+    finally:
+        connection.close()
+
+
+@api.route("/road-photos/<int:photo_id>", methods=["DELETE"])
+def delete_road_photo(photo_id):
+    """Permanently delete a road photo for an authenticated employee."""
+
+    connection = get_db_connection()
+    image_path = None
+
+    try:
+        photo = connection.execute(
+            """
+            SELECT stored_filename
+            FROM road_photos
+            WHERE photo_id = ?
+            """,
+            (photo_id,)
+        ).fetchone()
+
+        if photo is None:
+            return jsonify({
+                "success": False,
+                "message": "Photo not found."
+            }), 404
+
+        storage_directory = (
+            Path(current_app.root_path)
+            / "uploads"
+            / "road_photos"
+        ).resolve()
+
+        image_path = (
+            storage_directory / photo["stored_filename"]
+        ).resolve()
+
+        # Prevent deletion outside the private photo directory.
+        if image_path.parent != storage_directory:
+            return jsonify({
+                "success": False,
+                "message": "Invalid photo storage path."
+            }), 400
+
+        # Delete the database record first.
+        connection.execute(
+            "DELETE FROM road_photos WHERE photo_id = ?",
+            (photo_id,)
+        )
+        connection.commit()
+
+        # Then remove the physical image file.
+        try:
+            image_path.unlink(missing_ok=True)
+        except OSError:
+            current_app.logger.exception(
+                "Photo record deleted, but image file cleanup failed."
+            )
+
+            return jsonify({
+                "success": True,
+                "message": (
+                    "Photo record deleted, but its image file "
+                    "could not be removed."
+                )
+            }), 200
+
+        return jsonify({
+            "success": True,
+            "message": "Road photo deleted successfully.",
+            "photo_id": photo_id
+        }), 200
+
+    except Exception:
+        connection.rollback()
+
+        current_app.logger.exception(
+            "Could not delete road photo."
+        )
+
+        return jsonify({
+            "success": False,
+            "message": "Could not delete the road photo."
+        }), 500
 
     finally:
         connection.close()

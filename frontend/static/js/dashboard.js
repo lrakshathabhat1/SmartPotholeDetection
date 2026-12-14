@@ -85,6 +85,10 @@ let map;
 let currentTileLayer;
 let reportMarkers = [];
 
+// Road photo gallery and independent map markers.
+let dashboardRoadPhotos = [];
+let roadPhotoMarkers = [];
+
 let severityChartInstance = null;
 let eventChartInstance = null;
 
@@ -814,6 +818,615 @@ function renderMapMarkers() {
 
 
 /* =========================================
+   ROAD PHOTOS: GALLERY AND MAP MARKERS
+========================================= */
+
+function getPhotoSeverityColor(photo) {
+
+    if (!photo.report_id || !photo.severity_level) {
+        return "#35A56B";
+    }
+
+    const severity = String(photo.severity_level).toLowerCase();
+
+    if (severity === "low") return "#35A56B";
+    if (severity === "medium") return "#E9A23B";
+    if (severity === "high" || severity === "critical") {
+        return "#D9534F";
+    }
+
+    return "#35A56B";
+}
+
+
+function formatPhotoDate(value) {
+
+    if (!value) return "Not available";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return escapeHTML(value);
+    }
+
+    return escapeHTML(date.toLocaleString());
+}
+
+
+function getPhotoLocationDescription(photo) {
+
+    if (photo.location_source === "exif_capture") {
+        return "Photo capture location (EXIF-reported)";
+    }
+
+    if (photo.location_source === "device_upload") {
+        return "Phone location at upload time";
+    }
+
+    return "Location unavailable";
+}
+
+
+function getPhotoTimeDescription(photo) {
+
+    if (photo.captured_at) {
+        return `EXIF-reported capture time: ${formatPhotoDate(photo.captured_at)}`;
+    }
+
+    return `Server upload time: ${formatPhotoDate(photo.uploaded_at)}`;
+}
+
+
+function renderRoadPhotoGallery() {
+
+    const gallery = document.getElementById("roadPhotoGallery");
+    const countElement = document.getElementById("photoGalleryCount");
+
+    if (!gallery) return;
+
+    if (countElement) {
+        countElement.textContent =
+            `${dashboardRoadPhotos.length} photo(s)`;
+    }
+
+    if (dashboardRoadPhotos.length === 0) {
+
+        gallery.innerHTML = `
+            <div class="photo-gallery-message">
+                <strong>No road photos found.</strong>
+                <p>
+                    Photos submitted from the mobile page will
+                    appear here.
+                </p>
+            </div>
+        `;
+
+        return;
+    }
+
+    gallery.innerHTML = dashboardRoadPhotos.map(photo => {
+
+        const status = String(
+            photo.screening_status || "pending"
+        ).toLowerCase();
+
+        const allowedStatuses = ["pending", "approved", "rejected"];
+
+        const safeStatus = allowedStatuses.includes(status)
+            ? status
+            : "pending";
+
+        const statusLabel =
+            safeStatus.charAt(0).toUpperCase() + safeStatus.slice(1);
+
+        const hasCoordinates =
+            photo.map_latitude !== null &&
+            photo.map_latitude !== undefined &&
+            photo.map_longitude !== null &&
+            photo.map_longitude !== undefined &&
+            Number.isFinite(Number(photo.map_latitude)) &&
+            Number.isFinite(Number(photo.map_longitude));
+
+        const locationText = hasCoordinates
+            ? `${Number(photo.map_latitude).toFixed(6)}, ${Number(photo.map_longitude).toFixed(6)}`
+            : "GPS location unavailable";
+
+        const severityText = photo.report_id
+            ? `Linked report #${escapeHTML(photo.report_id)} — ${escapeHTML(photo.severity_level || "Severity unavailable")}`
+            : "Photo observation — severity not assessed";
+
+        const screeningText = photo.screening_reason
+            ? escapeHTML(photo.screening_reason)
+            : "No screening explanation available.";
+
+        return `
+            <article class="road-photo-card">
+
+                <img
+                    class="road-photo-thumbnail"
+                    src="${escapeHTML(photo.image_url)}"
+                    alt="Road observation photo ${escapeHTML(photo.photo_id)}"
+                    loading="lazy"
+                >
+
+                <div class="road-photo-card-body">
+
+                    <div class="road-photo-card-heading">
+
+                        <h3>
+                            Photo #${escapeHTML(photo.photo_id)}
+                        </h3>
+
+                        <span class="photo-status-badge photo-status-${safeStatus}">
+                            ${statusLabel}
+                        </span>
+
+                    </div>
+
+                    <div class="road-photo-details">
+
+                        <div class="road-photo-detail">
+                            <i data-lucide="map-pin"></i>
+                            <span>${escapeHTML(locationText)}</span>
+                        </div>
+
+                        <div class="road-photo-detail">
+                            <i data-lucide="navigation"></i>
+                            <span>${escapeHTML(getPhotoLocationDescription(photo))}</span>
+                        </div>
+
+                        <div class="road-photo-detail">
+                            <i data-lucide="clock"></i>
+                            <span>${getPhotoTimeDescription(photo)}</span>
+                        </div>
+
+                        <div class="road-photo-detail">
+                            <i data-lucide="upload"></i>
+                            <span>
+                                Uploaded: ${formatPhotoDate(photo.uploaded_at)}
+                            </span>
+                        </div>
+
+                        ${
+                            photo.upload_gps_accuracy !== null &&
+                            photo.upload_gps_accuracy !== undefined
+                                ? `
+                                    <div class="road-photo-detail">
+                                        <i data-lucide="crosshair"></i>
+                                        <span>
+                                            Upload GPS accuracy:
+                                            ±${escapeHTML(photo.upload_gps_accuracy)} m
+                                        </span>
+                                    </div>
+                                `
+                                : ""
+                        }
+
+                    </div>
+
+                    <div class="road-photo-severity">
+                        <strong>${severityText}</strong>
+                        <p>
+                            Road-content screening:
+                            ${escapeHTML(photo.road_content_status || "Not run")}
+                        </p>
+                        <p>
+                            AI-image screening:
+                            ${escapeHTML(photo.ai_detection_status || "Not run")}
+                        </p>
+                        <p>${screeningText}</p>
+                    </div>
+
+                    <div class="road-photo-card-actions">
+
+                        ${
+                            hasCoordinates
+                                ? `
+                                    <button
+                                        type="button"
+                                        class="locate-photo-button"
+                                        data-photo-id="${escapeHTML(photo.photo_id)}"
+                                    >
+                                        Locate on map
+                                    </button>
+                                `
+                                : `
+                                    <button type="button" disabled>
+                                        No GPS location
+                                    </button>
+                                `
+                        }
+
+                        <button
+                            type="button"
+                            data-photo-open="${escapeHTML(photo.photo_id)}"
+                        >
+                            Open photo
+                        </button>
+
+                        <button
+                            type="button"
+                            class="delete-photo-button"
+                            data-photo-delete="${escapeHTML(photo.photo_id)}"
+                        >
+                            <i data-lucide="trash-2"></i>
+                            Delete photo
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </article>
+        `;
+
+    }).join("");
+
+    if (typeof lucide !== "undefined") {
+        lucide.createIcons();
+    }
+}
+
+
+function renderRoadPhotoMarkers() {
+
+    if (!map) return;
+
+    roadPhotoMarkers.forEach(marker => {
+        map.removeLayer(marker);
+    });
+
+    roadPhotoMarkers = [];
+
+    dashboardRoadPhotos.forEach(photo => {
+
+        if (
+            photo.map_latitude === null ||
+            photo.map_latitude === undefined ||
+            photo.map_longitude === null ||
+            photo.map_longitude === undefined
+        ) {
+            return;
+        }
+
+        const latitude = Number(photo.map_latitude);
+        const longitude = Number(photo.map_longitude);
+
+        if (
+            !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude) ||
+            latitude < -90 ||
+            latitude > 90 ||
+            longitude < -180 ||
+            longitude > 180
+        ) {
+            return;
+        }
+
+        const markerColor = getPhotoSeverityColor(photo);
+
+        const severityText = photo.report_id
+            ? escapeHTML(photo.severity_level || "Severity unavailable")
+            : "Not assessed";
+
+        const locationDescription =
+            escapeHTML(getPhotoLocationDescription(photo));
+
+        const timeDescription =
+            photo.captured_at
+                ? `Capture time (EXIF-reported): ${formatPhotoDate(photo.captured_at)}`
+                : `Upload time: ${formatPhotoDate(photo.uploaded_at)}`;
+
+        const gpsAccuracy =
+            photo.upload_gps_accuracy !== null &&
+            photo.upload_gps_accuracy !== undefined
+                ? `Upload GPS accuracy: ±${escapeHTML(photo.upload_gps_accuracy)} m`
+                : "GPS accuracy unavailable";
+
+        const marker = L.marker(
+            [latitude, longitude],
+            {
+                icon: L.divIcon({
+
+                    className: "road-photo-map-marker",
+
+                    html: `
+                        <div style="
+                            width: 31px;
+                            height: 31px;
+                            border-radius: 50%;
+                            background: ${markerColor};
+                            border: 3px solid white;
+                            box-shadow: 0 2px 7px rgba(0,0,0,0.35);
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                            color: white;
+                            font-size: 15px;
+                            font-weight: bold;
+                        ">
+                            📷
+                        </div>
+                    `,
+
+                    iconSize: [31, 31],
+                    iconAnchor: [15, 15],
+                    popupAnchor: [0, -16]
+                })
+            }
+        );
+
+        const popupContent = `
+            <div style="width: 220px; max-width: 100%;">
+
+                <strong>
+                    Road Photo #${escapeHTML(photo.photo_id)}
+                </strong>
+
+                <img
+                    src="${escapeHTML(photo.image_url)}"
+                    alt="Road observation"
+                    style="
+                        display: block;
+                        width: 100%;
+                        max-height: 145px;
+                        object-fit: cover;
+                        margin: 9px 0;
+                        border-radius: 7px;
+                    "
+                >
+
+                <p>
+                    <strong>Review:</strong>
+                    ${escapeHTML(photo.screening_status || "pending")}
+                </p>
+
+                <p>
+                    <strong>Severity:</strong>
+                    ${severityText}
+                </p>
+
+                <p>${locationDescription}</p>
+
+                <p>
+                    GPS: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}
+                </p>
+
+                <p>${gpsAccuracy}</p>
+
+                <p>${timeDescription}</p>
+
+                <p>
+                    <strong>Screening:</strong>
+                    ${escapeHTML(photo.road_content_status || "Not run")}
+                </p>
+
+                <a
+                    href="${escapeHTML(photo.image_url)}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    Open full photo
+                </a>
+
+            </div>
+        `;
+
+        marker.bindPopup(popupContent);
+
+        marker.addTo(map);
+
+        roadPhotoMarkers.push({
+            photoId: String(photo.photo_id),
+            marker: marker
+        });
+    });
+}
+
+
+async function loadRoadPhotos() {
+
+    const gallery = document.getElementById("roadPhotoGallery");
+    const filter = document.getElementById("photoStatusFilter");
+
+    if (!gallery) return;
+
+    const selectedStatus = filter ? filter.value : "all";
+
+    gallery.innerHTML = `
+        <div class="photo-gallery-message">
+            Loading road photographs...
+        </div>
+    `;
+
+    try {
+
+        const result = await fetchAPI(
+            `/api/road-photos?status=${encodeURIComponent(selectedStatus)}`
+        );
+
+        dashboardRoadPhotos = Array.isArray(result.photos)
+            ? result.photos
+            : [];
+
+        renderRoadPhotoGallery();
+        renderRoadPhotoMarkers();
+
+    } catch (error) {
+
+        console.error("Road photo loading failed:", error);
+
+        gallery.innerHTML = `
+            <div class="photo-gallery-message">
+                <strong>Could not load road photos.</strong>
+                <p>${escapeHTML(error.message)}</p>
+            </div>
+        `;
+
+        const countElement =
+            document.getElementById("photoGalleryCount");
+
+        if (countElement) {
+            countElement.textContent = "Loading failed";
+        }
+    }
+}
+
+
+function locateRoadPhoto(photoId) {
+
+    const photoMarker = roadPhotoMarkers.find(item =>
+        item.photoId === String(photoId)
+    );
+
+    if (!photoMarker || !map) {
+
+        alert("This photo does not have an available map location.");
+
+        return;
+    }
+
+    showDashboardSection("monitoring-map");
+
+    setTimeout(() => {
+
+        map.invalidateSize();
+
+        map.setView(
+            photoMarker.marker.getLatLng(),
+            17,
+            { animate: true }
+        );
+
+        photoMarker.marker.openPopup();
+
+    }, 200);
+}
+
+
+async function deleteRoadPhoto(photoId) {
+
+    const confirmed = window.confirm(
+        `Are you sure you want to permanently delete Photo #${photoId}?\n\nThis will remove the photo and its database record. This action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+
+        const response = await fetch(
+            `/api/road-photos/${encodeURIComponent(photoId)}`,
+            {
+                method: "DELETE",
+                credentials: "same-origin"
+            }
+        );
+
+        const result = await response.json();
+
+        if (response.status === 401) {
+            window.location.replace("/login");
+            return;
+        }
+
+        if (!response.ok || result.success === false) {
+            throw new Error(
+                result.message || "Could not delete the photo."
+            );
+        }
+
+        alert(result.message || "Photo deleted successfully!");
+
+        // Refresh gallery and map markers.
+        await loadRoadPhotos();
+
+    } catch (error) {
+
+        console.error("Photo deletion failed:", error);
+
+        alert(
+            "Could not delete the photo: " + error.message
+        );
+    }
+}
+
+
+
+function setupRoadPhotoGallery() {
+
+    const filter = document.getElementById("photoStatusFilter");
+    const refreshButton = document.getElementById("refreshRoadPhotos");
+    const gallery = document.getElementById("roadPhotoGallery");
+
+    if (filter) {
+
+        filter.addEventListener("change", function () {
+            loadRoadPhotos();
+        });
+    }
+
+    if (refreshButton) {
+
+        refreshButton.addEventListener("click", async function () {
+
+            refreshButton.disabled = true;
+
+            try {
+                await loadRoadPhotos();
+            } finally {
+                refreshButton.disabled = false;
+            }
+        });
+    }
+
+    if (gallery) {
+
+        gallery.addEventListener("click", function (event) {
+                        const deleteButton =
+                event.target.closest("[data-photo-delete]");
+
+            if (deleteButton) {
+                deleteRoadPhoto(
+                    deleteButton.dataset.photoDelete
+                );
+                return;
+            }
+
+            const locateButton =
+                event.target.closest("[data-photo-id]");
+
+            if (locateButton) {
+
+                locateRoadPhoto(locateButton.dataset.photoId);
+
+                return;
+            }
+
+            const openButton =
+                event.target.closest("[data-photo-open]");
+
+            if (openButton) {
+
+                const photo = dashboardRoadPhotos.find(item =>
+                    String(item.photo_id) ===
+                    String(openButton.dataset.photoOpen)
+                );
+
+                if (photo && photo.image_url) {
+                    window.open(
+                        photo.image_url,
+                        "_blank",
+                        "noopener,noreferrer"
+                    );
+                }
+            }
+        });
+    }
+}
+
+
+
+/* =========================================
    13. STREET / SATELLITE SWITCHING
 ========================================= */
 
@@ -1334,11 +1947,15 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     setupMapLayerSelector();
 
-    setupButtons();
+        setupButtons();
 
     setupSensorRefresh();
 
     setupIntegrityRefresh();
+
+    // Set up and load road photos independently.
+    setupRoadPhotoGallery();
+    loadRoadPhotos();
 
     await loadDashboardData();
 

@@ -157,6 +157,128 @@ def initialize_database():
         """)
 
 
+        # Geotagged road photos submitted from mobile devices.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS road_photos (
+                photo_id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                stored_filename TEXT NOT NULL UNIQUE,
+                original_filename TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                sha256_hash TEXT NOT NULL,
+
+                capture_latitude REAL,
+                capture_longitude REAL,
+                captured_at TEXT,
+
+                upload_latitude REAL,
+                upload_longitude REAL,
+                upload_gps_accuracy REAL,
+
+                map_latitude REAL,
+                map_longitude REAL,
+
+                location_source TEXT NOT NULL DEFAULT 'unknown'
+                    CHECK (location_source IN (
+                        'exif_capture',
+                        'device_capture',
+                        'device_upload',
+                        'unknown'
+                    )),
+
+                report_id INTEGER,
+
+                screening_status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (screening_status IN (
+                        'pending',
+                        'approved',
+                        'rejected'
+                    )),
+
+                road_content_status TEXT NOT NULL DEFAULT 'not_run'
+                    CHECK (road_content_status IN (
+                        'not_run',
+                        'road',
+                        'unrelated',
+                        'inconclusive'
+                    )),
+
+                ai_detection_status TEXT NOT NULL DEFAULT 'not_run'
+                    CHECK (ai_detection_status IN (
+                        'not_run',
+                        'not_detected',
+                        'suspected_ai',
+                        'inconclusive'
+                    )),
+
+                screening_reason TEXT,
+
+                reviewed_by INTEGER,
+                reviewed_at TEXT,
+
+                uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+                CHECK (
+                    capture_latitude IS NULL OR
+                    capture_latitude BETWEEN -90 AND 90
+                ),
+
+                CHECK (
+                    capture_longitude IS NULL OR
+                    capture_longitude BETWEEN -180 AND 180
+                ),
+
+                CHECK (
+                    upload_latitude IS NULL OR
+                    upload_latitude BETWEEN -90 AND 90
+                ),
+
+                CHECK (
+                    upload_longitude IS NULL OR
+                    upload_longitude BETWEEN -180 AND 180
+                ),
+
+                CHECK (
+                    map_latitude IS NULL OR
+                    map_latitude BETWEEN -90 AND 90
+                ),
+
+                CHECK (
+                    map_longitude IS NULL OR
+                    map_longitude BETWEEN -180 AND 180
+                ),
+
+                CHECK (file_size > 0),
+
+                FOREIGN KEY (report_id)
+                    REFERENCES road_reports(report_id)
+                    ON DELETE SET NULL,
+
+                FOREIGN KEY (reviewed_by)
+                    REFERENCES municipal_employees(employee_id)
+                    ON DELETE SET NULL
+            )
+        """)
+
+        # Indexes for dashboard filtering and map loading.
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_road_photos_status
+            ON road_photos(screening_status)
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_road_photos_location
+            ON road_photos(map_latitude, map_longitude)
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_road_photos_uploaded
+            ON road_photos(uploaded_at)
+        """)
+
+
         connection.commit()
 
     finally:
